@@ -552,7 +552,11 @@ function bubble(m){
   let main;
   if(isPic)main=picNode(m);
   else if(m.kind==='sticker')main=stickerNode(m);
+  else if(m.kind==='location'&&m.location&&isFinite(m.location.lat)&&isFinite(m.location.lng)){const l=m.location;
+    main=h('a',{class:'bubble filebtn',href:'https://www.google.com/maps/search/?api=1&query='+Number(l.lat)+','+Number(l.lng),target:'_blank',rel:'noopener'},
+      '📍 '+(l.title||l.address||'ตำแหน่งที่แชร์')+(l.title&&l.address?' · '+l.address:'')+' · แตะเพื่อเปิดแผนที่')}
   else if((m.kind==='file')&&m.media_id)main=h('button',{type:'button',class:'bubble filebtn',onclick:ev=>downloadFile(m,ev.currentTarget)},'📎 '+(m.file_name||'ไฟล์')+' · แตะเพื่อเปิด');
+  else if(m.kind==='line_failed')main=h('div',{class:'bubble failed'},h('span',{class:'failtag'},'⚠️ ส่งไม่ผ่าน'),' ',m.body||'');
   else main=h('div',{class:'bubble'+(media&&!m.body?' media':'')},m.body||label||'');
   const who=m.direction==='outbound'?(m.bot?h('span',{class:'bot'},'บอท'):(m.sender?h('span',{class:'who'},m.sender):'')):'';
   const canQuote=m.quotable===true&&/^line:/.test(S.open||'');
@@ -621,7 +625,7 @@ function msgMenu(m,canQuote){
   overlay.append(h('div',{class:'sheet'},sheetHead('ข้อความ',()=>overlay.remove()),h('div',{class:'quote'},snippetOf(m)),...items));
   document.body.append(overlay);
 }
-function snippetOf(m){return m.kind==='image'||m.kind==='line_image'?'📷 รูปภาพ':m.kind==='sticker'?'สติกเกอร์':(m.body||'').replace(/\s+/g,' ').slice(0,80)}
+function snippetOf(m){return m.kind==='line_failed'?'⚠️ ส่งไม่ผ่าน':m.kind==='image'||m.kind==='line_image'?'📷 รูปภาพ':m.kind==='location'?'📍 '+((m.location&&(m.location.title||m.location.address))||'ตำแหน่ง'):m.kind==='sticker'?'สติกเกอร์':(m.body||'').replace(/\s+/g,' ').slice(0,80)}
 function setReply(m){
   if(sendBlock()){toast(sendBlock());return}
   S.chat.replyTo={id:m.id,snippet:snippetOf(m)};drawReplyBar();S.chat.els.ta.focus();
@@ -796,7 +800,8 @@ function loadFonts(){
 }
 const fillT=(t,v)=>Object.keys(v).reduce((a,k)=>a.split('{'+k+'}').join(v[k]),t);
 const money2=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:2});
-const money0=n=>Math.round(Number(n||0)).toLocaleString('en-US');
+// Customer-facing baht: whole baht without decimals, otherwise with satang (a 5% discount can be 50.50), as the Mac app.
+const money0=n=>{const s=Math.round(Number(n||0)*100);return s%100===0?(s/100).toLocaleString('en-US'):(s/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})};
 function thaiLines(ctx,text,maxW){
   const out=[];
   for(const para of String(text).split('\n')){

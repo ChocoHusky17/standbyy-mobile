@@ -371,3 +371,7 @@ body.brandfont .ono,body.brandfont .oamt{font-family:FCMinimalBold,system-ui,san
 .pcell img{display:block}.pcell.sent img{opacity:.55}
 .pcell .prm{position:absolute;top:2px;right:2px;width:26px;height:26px;border-radius:50%;border:2px solid var(--card,#fff);background:rgba(0,0,0,.65);color:#fff;font-size:16px;line-height:1;padding:0;display:grid;place-items:center}
 .pcell .pdone{position:absolute;right:4px;bottom:4px;width:20px;height:20px;border-radius:50%;background:#2e7d32;color:#fff;font-size:12px;display:grid;place-items:center}
+
+/* A send that never got LINE's answer and was replaced by a later send (migration 101). */
+.msg.out .bubble.failed{background:transparent;color:inherit;border:1.5px solid #d64545}
+.bubble.failed .failtag{color:#d64545;font-weight:700}
