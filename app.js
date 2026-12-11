@@ -1494,14 +1494,33 @@ function openSettings(){
       quota.replaceChildren(...nodes);
     }catch(e){quota.replaceChildren(h('b',null,'ข้อความ LINE เดือนนี้'),h('div',{class:'note err'},e.message),h('button',{type:'button',class:'linkbtn',onclick:loadQuota},'ลองใหม่'))}
   };
+  // Any admin lets the chatbot answer product questions while admins are on shift (POST /v1/bot/shift).
+  const BOT_MODES={off:'ปิด',shadow:'เงา (ไม่ส่ง)',test:'ทดสอบในแชทที่เลือก',on:'เปิดทุกแชท'};
+  const bot=h('div',{class:'ocard'},h('b',null,'แชทบอท'),h('div',{class:'empty small'},'กำลังโหลด…'));
+  const loadBot=async()=>{
+    try{
+      const b=await apiGet('/v1/bot');
+      const sw=h('input',{type:'checkbox',checked:b.answer_on_shift===true,disabled:typeof b.answer_on_shift!=='boolean'});
+      sw.onchange=async()=>{
+        const on=sw.checked;sw.disabled=true;
+        try{const r=await api('/v1/bot/shift',{on});sw.checked=r.answer_on_shift===true;toast(on?'บอทตอบเรื่องสินค้าระหว่างเวรแล้ว':'บอทหยุดตอบระหว่างเวรแล้ว')}
+        catch(e){sw.checked=!on;toast(e.message)}
+        sw.disabled=false;
+      };
+      bot.replaceChildren(h('b',null,'แชทบอท'),h('div',{class:'kv'},h('span',null,'โหมด'),h('b',null,BOT_MODES[b.mode]||b.mode)),
+        h('label',{class:'chk'},sw,' ให้บอทตอบเรื่องสินค้า ขนาด ราคา ระหว่างที่แอดมินเข้าเวรด้วย'),
+        h('div',{class:'meta'},['test','on'].includes(b.mode)?'แอดมินทุกคนเปิดปิดได้ • ปิดอยู่: เมื่อมีแอดมินเข้าเวร บอทไม่ส่งเอง แค่เสนอคำตอบในแอป Mac'
+          :'ตอนนี้บอทไม่ส่งถึงลูกค้าเอง สวิตช์นี้มีผลเมื่อเจ้าของร้านเปิดบอทในแอป Mac'));
+    }catch(e){bot.replaceChildren(h('b',null,'แชทบอท'),h('div',{class:'note err'},e.message),h('button',{type:'button',class:'linkbtn',onclick:loadBot},'ลองใหม่'))}
+  };
   const s=S.session;
   root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'ตั้งค่า')),menuTabs('settings'),
-    h('div',{class:'ordersbody full'},quota,
+    h('div',{class:'ordersbody full'},quota,bot,
       h('div',{class:'ocard'},h('b',null,'แจ้งเตือน'),h('button',{type:'button',class:'sumbtn',onclick:openPushSheet},'🔔 ตั้งค่าแจ้งเตือนบนเครื่องนี้')),
       h('div',{class:'ocard'},h('b',null,'บัญชี'),h('div',{class:'kv'},h('span',null,'ชื่อ'),h('b',null,s.name||s.id)),h('div',{class:'kv'},h('span',null,'เวอร์ชันแอป'),h('b',null,'v'+RUNNING)),
         h('button',{type:'button',class:'menuitem danger',onclick:()=>{if(confirm('ออกจากระบบ?'))logout(false)}},'ออกจากระบบ')),
-      h('div',{class:'meta'},'โปรไฟล์ รหัสผ่าน ข้อมูลร้าน และแชทบอท ยังตั้งค่าในแอป Mac')));
-  loadQuota();
+      h('div',{class:'meta'},'โปรไฟล์ รหัสผ่าน ข้อมูลร้าน และการตั้งค่าแชทบอทอื่นๆ ยังตั้งค่าในแอป Mac')));
+  loadQuota();loadBot();
 }
 
 // ---- orders workspace (list, search, detail, status moves)
