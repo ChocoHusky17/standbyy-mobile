@@ -556,7 +556,7 @@ function bubble(m){
     main=h('a',{class:'bubble filebtn',href:'https://www.google.com/maps/search/?api=1&query='+Number(l.lat)+','+Number(l.lng),target:'_blank',rel:'noopener'},
       '📍 '+(l.title||l.address||'ตำแหน่งที่แชร์')+(l.title&&l.address?' · '+l.address:'')+' · แตะเพื่อเปิดแผนที่')}
   else if((m.kind==='file')&&m.media_id)main=h('button',{type:'button',class:'bubble filebtn',onclick:ev=>downloadFile(m,ev.currentTarget)},'📎 '+(m.file_name||'ไฟล์')+' · แตะเพื่อเปิด');
-  else if(m.kind==='line_failed')main=h('div',{class:'bubble failed'},h('span',{class:'failtag'},'⚠️ ส่งไม่ผ่าน'),' ',m.body||'');
+  else if(m.kind==='line_failed')main=h('div',{class:'bubble failed'},h('span',{class:'failtag'},'❔ ไม่ทราบผล (อาจถึงลูกค้าแล้ว ตรวจใน LINE OA)'),' ',m.body||'');
   else main=h('div',{class:'bubble'+(media&&!m.body?' media':'')},m.body||label||'');
   const who=m.direction==='outbound'?(m.bot?h('span',{class:'bot'},'บอท'):(m.sender?h('span',{class:'who'},m.sender):'')):'';
   const canQuote=m.quotable===true&&/^line:/.test(S.open||'');
@@ -625,7 +625,7 @@ function msgMenu(m,canQuote){
   overlay.append(h('div',{class:'sheet'},sheetHead('ข้อความ',()=>overlay.remove()),h('div',{class:'quote'},snippetOf(m)),...items));
   document.body.append(overlay);
 }
-function snippetOf(m){return m.kind==='line_failed'?'⚠️ ส่งไม่ผ่าน':m.kind==='image'||m.kind==='line_image'?'📷 รูปภาพ':m.kind==='location'?'📍 '+((m.location&&(m.location.title||m.location.address))||'ตำแหน่ง'):m.kind==='sticker'?'สติกเกอร์':(m.body||'').replace(/\s+/g,' ').slice(0,80)}
+function snippetOf(m){return m.kind==='line_failed'?'❔ ไม่ทราบผล':m.kind==='image'||m.kind==='line_image'?'📷 รูปภาพ':m.kind==='location'?'📍 '+((m.location&&(m.location.title||m.location.address))||'ตำแหน่ง'):m.kind==='sticker'?'สติกเกอร์':(m.body||'').replace(/\s+/g,' ').slice(0,80)}
 function setReply(m){
   if(sendBlock()){toast(sendBlock());return}
   S.chat.replyTo={id:m.id,snippet:snippetOf(m)};drawReplyBar();S.chat.els.ta.focus();
@@ -676,14 +676,23 @@ function askSend(){
   document.body.append(overlay);
 }
 async function doSend(id,body,requestID,mediaID,replyTo){
-  const c=conv(id);
   const attempt=v=>api('/v1/send-line',Object.assign({id,version:v,requestID,mobile:true},mediaID?{mediaID}:Object.assign({body},replyTo?{replyTo}:{})));
-  try{return await attempt(c.version)}
-  catch(e){
-    if(e.status!==409)throw e;
-    await poll(true);const n=conv(id);
-    if(!n||(n.owner&&n.owner!==S.session.id))throw new ApiError(409,'แชทเปลี่ยนไป กรุณาลองใหม่');
-    return await attempt(n.version);
+  // No answer from LINE (timeout, 5xx, rate limit): the same request ID again at once, before the customer is
+  // likely to have written. LINE never delivers one request twice, so it is either recorded as sent or sent now.
+  const unknown=e=>e.status===0||e.status>=500||(e.status===429&&!/โควต้า/.test(e.message||''));
+  for(const wait of [6000,15000,0]){
+    try{
+      try{return await attempt(conv(id).version)}
+      catch(e){
+        if(e.status!==409)throw e;
+        await poll(true);const n=conv(id);
+        if(!n||(n.owner&&n.owner!==S.session.id))throw new ApiError(409,'แชทเปลี่ยนไป กรุณาลองใหม่');
+        return await attempt(n.version);
+      }
+    }catch(e){
+      if(!wait||!unknown(e))throw e;
+      await new Promise(r=>setTimeout(r,wait));
+    }
   }
 }
 
