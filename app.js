@@ -364,7 +364,7 @@ function openMore(){
       item('sparkle','สถานะออเดอร์ (AI)','AI อ่านแชทแล้วบอกว่าร้านยังค้างอะไรลูกค้า','watch'),
       item('tag','สินค้าและราคา','ขนาด ราคา ส่วนลด ค่าจัดส่ง','catalog'),
       item('image','คลังผลงาน','รูปผลงานและตารางราคา','portfolio'),
-      item('gear','ตั้งค่า','โควต้า LINE แชทบอท แจ้งเตือน บัญชี','settings')));
+      item('gear','ตั้งค่า','โปรไฟล์ ร้าน แอดมิน แชทบอท แจ้งเตือน','settings')));
 }
 const PLACEHOLDER={settings:['ตั้งค่า','โปรไฟล์ เปลี่ยนรหัสผ่าน และตั้งค่าร้าน']};
 function openPlaceholder(k){
@@ -1756,7 +1756,11 @@ function openSettings(){
       h('div',{class:'ocard'},h('b',null,'แจ้งเตือน'),h('button',{type:'button',class:'sumbtn',onclick:openPushSheet},'🔔 ตั้งค่าแจ้งเตือนบนเครื่องนี้')),
       h('div',{class:'ocard'},h('b',null,'บัญชี'),h('div',{class:'kv'},h('span',null,'ชื่อ'),h('b',null,s.name||s.id)),h('div',{class:'kv'},h('span',null,'เวอร์ชันแอป'),h('b',null,'v'+RUNNING)),
         h('button',{type:'button',class:'menuitem danger',onclick:()=>{if(confirm('ออกจากระบบ?'))logout(false)}},'ออกจากระบบ')),
-      h('div',{class:'meta'},'โปรไฟล์ รหัสผ่าน และข้อมูลร้าน ยังตั้งค่าในแอป Mac')));
+      h('div',{class:'ocard'},h('b',null,'โปรไฟล์และรหัสผ่าน'),h('button',{type:'button',class:'sumbtn',onclick:()=>openMyProfile(()=>{if(S.ph==='settings')openSettings()})},'👤 โปรไฟล์ เปลี่ยนรหัสผ่าน และเวลาออกเวร ›')),
+      h('div',{class:'ocard'},h('b',null,'ร้าน'),h('button',{type:'button',class:'sumbtn',onclick:()=>openShopSettings()},
+        s.role==='owner'?'🏪 วันผลิต มัดจำ สรุปราคา จัดส่ง วันหยุด ข้อความลัด แท็ก ›':'🏪 วันผลิต มัดจำ และข้อความสรุปราคา ›')),
+      s.role==='owner'?h('div',{class:'ocard'},h('b',null,'ผู้ใช้และแอดมิน'),h('button',{type:'button',class:'sumbtn',onclick:()=>openShopUsers()},'👥 สิทธิ์ บัญชีร้าน Inbox และเพิ่มผู้ใช้ ›')):null,
+      h('div',{class:'meta'},'การดึงข้อความจาก LINE OA Manager สถานะระบบ และอัปเดตแอป อยู่ในแอป Mac')));
   loadQuota();loadBot();
 }
 
@@ -2755,12 +2759,7 @@ const aiSave=rec=>aiStore('readwrite',s=>s.put(rec));
 const aiRemove=id=>aiStore('readwrite',s=>s.delete(id));
 const aiPending=[];
 // JPEG no larger than 1536 px: enough for the AI, small enough to send quickly (same as the Mac app).
-async function aiInputJPEG(blob){
-  let bmp;try{bmp=await createImageBitmap(blob,{imageOrientation:'from-image'})}catch(e){throw new Error('เปิดรูปนี้ไม่ได้ ลองรูปแบบ JPEG หรือ PNG')}
-  const k=Math.min(1,1536/Math.max(bmp.width,bmp.height)),w=Math.round(bmp.width*k),hh=Math.round(bmp.height*k);
-  const cv=document.createElement('canvas');cv.width=w;cv.height=hh;const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,w,hh);c.drawImage(bmp,0,0,w,hh);
-  return new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error('แปลงรูปไม่สำเร็จ')),'image/jpeg',0.85));
-}
+function aiInputJPEG(blob){return jpegFit(blob,1536)}
 // Long generation: up to 170 s like the Mac app (the normal request timeout is far shorter).
 function aiImageRequest(prompt,images){return authed(async()=>{
   const json=JSON.stringify({prompt,images});
@@ -3521,6 +3520,7 @@ function openProductManager(onClose){
   const toggle=(on,label,fn)=>{const c=h('input',{type:'checkbox',checked:on,disabled:st.busy,'aria-label':label,onchange:()=>fn(c.checked)});return h('label',{class:'pmswitch'},c)};
   const arrows=(i,n,move)=>h('div',{class:'pmarrows'},h('button',{type:'button','aria-label':'เลื่อนขึ้น',disabled:st.busy||i===0,onclick:()=>move(-1)},'▲'),h('button',{type:'button','aria-label':'เลื่อนลง',disabled:st.busy||i===n-1,onclick:()=>move(1)},'▼'));
   const ic=(label,txt,fn,danger)=>h('button',{type:'button',class:'pmic'+(danger?' danger':''),'aria-label':label,disabled:st.busy,onclick:fn},txt);
+  const extras=productExtrasCard(()=>load());
   function draw(){
     const head=h('div',{class:'pmhead'},h('div',{class:'meta',style:'display:block;flex:1'},'แก้ราคาที่นี่ไม่ย้อนไปแก้ออเดอร์เก่า • ลบของที่มีออเดอร์ใช้อยู่ จะเป็นการซ่อนแทน'),
       h('button',{type:'button',class:'sumbtn small go',disabled:st.busy,onclick:()=>editSheet('type',null,null)},'+ เพิ่มสินค้า'));
@@ -3542,6 +3542,7 @@ function openProductManager(onClose){
         toggle(r.is_active,'ใช้ส่วนลด '+ruleLabel(r),v=>setActive('rule',r.id,v)),ic('แก้ไขส่วนลด','✎',()=>editSheet('rule',t,r)),ic('ลบส่วนลด','🗑',()=>remove('rule',r),true))):[h('small',{class:'meta'},'ยังไม่มีส่วนลด')]),
       h('button',{type:'button',class:'linkbtn pmadd',disabled:st.busy,onclick:()=>editSheet('rule',t,null)},'+ เพิ่มส่วนลด'))));
     if(!st.types.length)body.append(h('div',{class:'empty small'},'ยังไม่มีสินค้า กด + เพิ่มสินค้า'));
+    body.append(extras);
   }
   async function load(){
     try{const [t,c]=await Promise.all([rpc('inbox_catalog_admin',{}),rpc('inbox_catalog',{}).catch(()=>null)]);st.types=t;if(c)st.rates=c.custom_size_rates||null;st.error=''}
@@ -3614,6 +3615,348 @@ function openProductManager(onClose){
     ov.onclick=e=>{if(e.target===ov)done()};document.body.append(ov);
   }
   draw();load();
+}
+
+// ---- ตั้งค่าส่วนอื่น (v64): my profile, password and idle timeout; the shop's settings; the shop's users (owner);
+// the admins' discount limit and custom size multipliers (owner, in จัดการสินค้า). Same RPCs as the Mac app.
+const SHIP_METHODS=[['pending','รอคอนเฟิร์ม'],['ems','EMS'],['grab_normal','Grab (ร้านเรียก)'],['grab_from_customer','Grab (ลูกค้าเรียก)'],['pickup','รับที่ร้าน']];
+const shipName=m=>(SHIP_METHODS.find(x=>x[0]===m)||[m,m])[1];
+const WEEK_TH=['อา','จ','อ','พ','พฤ','ศ','ส'];
+const clone=x=>JSON.parse(JSON.stringify(x));
+const intIn=(s,min,max)=>{const t=String(s).trim();if(!/^\d+$/.test(t))return null;const n=Number(t);return n>=min&&n<=max?n:null};
+const numOk=(s,min,max)=>{const v=numIn(s);return v!=null&&Number.isFinite(v)&&v>=min&&v<=max?v:null};
+const holidayText=s=>{const d=new Date(s+'T00:00:00');return isNaN(d)?s:d.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'})};
+function sfld(label,ctl,hint){return h('label',{class:'fld'},h('span',null,label),ctl,hint?h('small',{class:'meta',style:'display:block'},hint):null)}
+function tin(v,on,o){o=o||{};const i=h(o.area?'textarea':'input',{type:o.type||'text',inputmode:o.mode||'text',placeholder:o.ph||'',disabled:!!o.off,rows:o.rows,autocomplete:o.ac||'off'});
+  i.value=v==null?'':v;i.oninput=()=>on(i.value);return i}
+function sfLayer(title,onClose){
+  const layer=h('div',{class:'overlay viewer filelayer'}),body=h('div',{class:'ordersbody full aibody'});
+  const close=()=>{layer.remove();onClose&&onClose()};
+  layer.append(h('div',{class:'pickhead'},h('b',null,title),closeBtn(close,true)),body);document.body.append(layer);
+  return {layer,body,close};
+}
+// A card with its own draft and save row. Only the keys this card shows are saved, so two cards never overwrite each other.
+// o: title, desc, load() → data, draft(data) → draft, canEdit(data), fields(d,ctx) → nodes, invalid(d) → text, save(d,data) → data, done
+function draftCard(o){
+  const st={data:null,saved:null,d:null,busy:false,err:''};
+  const box=h('div',{class:'setbox'},h('div',{class:'spin'})),foot=h('div',{class:'setfoot'});
+  const card=h('div',{class:'ocard setcard'},h('b',null,o.title),o.desc?h('div',{class:'meta',style:'display:block'},o.desc):null,box,foot);
+  const dirty=()=>!!st.d&&JSON.stringify(st.d)!==JSON.stringify(st.saved);
+  const editable=()=>!!st.data&&(o.canEdit?o.canEdit(st.data):true);
+  const ctx={changed:()=>{st.err='';drawFoot()},redraw:()=>{st.err='';draw()},get data(){return st.data},get edit(){return editable()},card};
+  function drawFoot(){
+    const why=st.d&&o.invalid?o.invalid(st.d):'';
+    if(!editable()||!dirty()){foot.replaceChildren(...(st.err?[h('div',{class:'note err'},st.err)]:[]));return}
+    foot.replaceChildren(h('span',{class:'botbarmsg'+(st.err||why?' err':'')},st.err||why||'ยังไม่บันทึก'),
+      h('button',{type:'button',class:'linkbtn',disabled:st.busy,onclick:()=>{st.d=clone(st.saved);st.err='';draw()}},'คืนค่า'),
+      h('button',{type:'button',class:'primary small',disabled:st.busy||!!why,onclick:save},st.busy?'กำลังบันทึก…':(o.saveTitle||'บันทึก')));
+  }
+  function draw(){box.replaceChildren(...o.fields(st.d,ctx).filter(Boolean));drawFoot()}
+  async function save(){
+    st.busy=true;st.err='';drawFoot();
+    try{const fresh=await o.save(st.d,st.data);card.setData(fresh,true);toast(o.done||'บันทึกแล้ว');o.after&&o.after(fresh)}
+    catch(e){st.err=e.message}
+    st.busy=false;drawFoot();
+  }
+  // New data from the server (after saving, or after another card changed it): keeps what is being typed unless reset.
+  card.setData=(data,reset)=>{card.data=data;const keep=!reset&&dirty();st.data=data;st.saved=o.draft(data);if(!keep)st.d=clone(st.saved);draw()};
+  card.reload=()=>o.load().then(d=>card.setData(d)).catch(e=>box.replaceChildren(h('div',{class:'note err'},e.message),h('button',{type:'button',class:'linkbtn',onclick:card.reload},'ลองใหม่')));
+  card.reload();
+  return card;
+}
+const onlyOwner=h('div',{class:'meta',style:'display:block'},'เฉพาะเจ้าของร้านแก้ได้');
+
+// ---- โปรไฟล์ของฉัน, เปลี่ยนรหัสผ่าน, การเข้าเวรอัตโนมัติ
+async function jpegFit(blob,max){
+  let bmp;try{bmp=await createImageBitmap(blob,{imageOrientation:'from-image'})}catch(e){throw new Error('เปิดรูปนี้ไม่ได้ ลองรูปแบบ JPEG หรือ PNG')}
+  const k=Math.min(1,max/Math.max(bmp.width,bmp.height)),w=Math.round(bmp.width*k),hh=Math.round(bmp.height*k);
+  const cv=document.createElement('canvas');cv.width=w;cv.height=hh;const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,w,hh);c.drawImage(bmp,0,0,w,hh);
+  return new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error('แปลงรูปไม่สำเร็จ')),'image/jpeg',0.85));
+}
+const AVATAR_COLORS=['#742923','#A8443A','#B07A2A','#4F9A63','#3F7FB8','#6B5CA5','#4A5B6B','#C2185B'];
+function openMyProfile(onClose){
+  const L=sfLayer('โปรไฟล์ของฉัน',onClose);
+  let uploading=false;
+  const profile=draftCard({title:'โปรไฟล์',load:()=>rpc('inbox_my_profile',{}),
+    draft:p=>({nick:p.display_name||'',full:p.full_name||'',phone:p.phone||'',color:p.avatar_color||AVATAR_COLORS[0]}),
+    invalid:d=>d.nick.trim()?'':'ต้องมีชื่อเล่น',
+    fields:(d,ctx)=>{
+      const p=ctx.data,src=p.avatar_url?pubUrl(p.avatar_url):null;
+      const pic=src?h('img',{class:'avatarpic',src,alt:'รูปโปรไฟล์'}):h('div',{class:'avatarpic',style:'background:'+d.color},(d.nick||'?').slice(0,1));
+      const file=h('input',{type:'file',accept:'image/*',style:'display:none',onchange:()=>{const f=file.files[0];file.value='';if(f)setPicture(f)}});
+      const swatches=h('div',{class:'swatches'},...AVATAR_COLORS.map(c=>h('button',{type:'button',class:'swatch'+(d.color.toLowerCase()===c.toLowerCase()?' on':''),style:'background:'+c,'aria-label':'สี '+c,
+        onclick:()=>{d.color=c;ctx.redraw()}})));
+      return [h('div',{class:'avatarrow'},pic,h('div',{class:'avataracts'},
+          h('button',{type:'button',class:'sumbtn small',disabled:uploading,onclick:()=>file.click()},uploading?'กำลังอัปโหลด…':'เลือกรูป'),
+          p.avatar_url?h('button',{type:'button',class:'linkbtn danger',disabled:uploading,onclick:()=>{if(confirm('ลบรูปโปรไฟล์?'))setPicture(null)}},'ลบรูป'):null,file)),
+        sfld('ชื่อเล่น',tin(d.nick,v=>{d.nick=v;ctx.changed()})),sfld('ชื่อ-นามสกุลจริง',tin(d.full,v=>{d.full=v;ctx.changed()})),
+        sfld('เบอร์โทร',tin(d.phone,v=>{d.phone=v;ctx.changed()},{mode:'tel',type:'tel'})),
+        h('div',{class:'fld'},h('span',null,'สีรูปโปรไฟล์'),swatches),h('div',{class:'meta',style:'display:block'},'รูปโปรไฟล์ย่อเหลือ 256 px อัตโนมัติ')]},
+    save:d=>rpc('inbox_update_my_profile',{p_display_name:d.nick,p_full_name:d.full,p_phone:d.phone,p_color:d.color}),
+    after:p=>{if(S.session&&p.display_name){S.session.name=p.display_name;saveSession(S.session)}},
+    saveTitle:'บันทึกโปรไฟล์',done:'บันทึกโปรไฟล์แล้ว'});
+  async function setPicture(f){
+    uploading=true;profile.setData(profile.data);
+    try{
+      let path=null;
+      if(f){
+        const blob=await jpegFit(f,256),p=profile.data;
+        path='avatars/'+String(p.id).toLowerCase()+'-'+Date.now()+'.jpg';
+        await authed(async()=>{const r=await fetch(SB+'/storage/v1/object/portfolio/'+path,{method:'POST',headers:{apikey:S.session.publicKey,Authorization:'Bearer '+S.session.token,'Content-Type':'image/jpeg','x-upsert':'false'},body:blob,credentials:'omit',referrerPolicy:'no-referrer'});
+          if(!r.ok)throw new ApiError(r.status,'อัปโหลดรูปไม่สำเร็จ กรุณาลองใหม่')});
+      }
+      const fresh=await rpc('inbox_set_my_avatar',{p_path:path});uploading=false;profile.setData(fresh);toast(f?'เปลี่ยนรูปโปรไฟล์แล้ว':'ลบรูปโปรไฟล์แล้ว');
+    }catch(e){uploading=false;profile.setData(profile.data);toast(e.message)}
+  }
+  L.body.append(profile,passwordCard(),idleCard());
+}
+function passwordCard(){
+  const v={cur:'',next:'',conf:''};let busy=false;
+  const msg=h('div'),btn=h('button',{type:'button',class:'primary small'},'เปลี่ยนรหัสผ่าน');
+  const problem=()=>{if(!v.next)return '';if(v.next.length<12)return 'รหัสผ่านใหม่ต้องยาวอย่างน้อย 12 ตัวอักษร';if(new TextEncoder().encode(v.next).length>72)return 'รหัสผ่านใหม่ยาวเกินไป';
+    if(v.next===v.cur)return 'รหัสผ่านใหม่ต้องไม่ซ้ำรหัสเดิม';if(v.conf&&v.conf!==v.next)return 'ยืนยันรหัสผ่านไม่ตรงกัน';return ''};
+  const upd=()=>{const p=problem();msg.replaceChildren(...(p?[h('div',{class:'meta over',style:'display:block'},p)]:[]));btn.disabled=busy||!v.cur||!v.next||v.conf!==v.next||!!p};
+  const pw=(k,label,ac)=>sfld(label,tin('',x=>{v[k]=x;upd()},{type:'password',ac}));
+  const inputs=[pw('cur','รหัสผ่านปัจจุบัน','current-password'),pw('next','รหัสผ่านใหม่ (อย่างน้อย 12 ตัวอักษร)','new-password'),pw('conf','ยืนยันรหัสผ่านใหม่','new-password')];
+  // Not through api(): a wrong current password answers 401, which must not sign this phone out.
+  btn.onclick=async()=>{
+    busy=true;upd();btn.textContent='กำลังเปลี่ยน…';
+    try{
+      try{await ensureFresh()}catch(e){if(signInEnded(e)){logout(true);return}throw e}
+      await post(API+'/v1/password',{current:v.cur,next:v.next},{Authorization:'Bearer '+S.session.token});
+      v.cur=v.next=v.conf='';for(const f of inputs)f.querySelector('input').value='';
+      msg.replaceChildren(h('div',{class:'note'},'เปลี่ยนรหัสผ่านแล้ว เครื่องอื่นที่เข้าระบบด้วยบัญชีนี้จะออกจากระบบ'));toast('เปลี่ยนรหัสผ่านแล้ว');
+    }catch(e){
+      if(signInEnded(e)&&!/รหัสผ่าน/.test(e.message||'')){logout(true);return}
+      msg.replaceChildren(h('div',{class:'note err'},e.status===429?'ลองผิดหลายครั้งเกินไป รอสักครู่แล้วลองใหม่':e.message));
+    }
+    busy=false;btn.textContent='เปลี่ยนรหัสผ่าน';btn.disabled=busy||!v.cur||!v.next||v.conf!==v.next||!!problem();
+  };
+  upd();
+  return h('div',{class:'ocard setcard'},h('b',null,'เปลี่ยนรหัสผ่าน'),h('div',{class:'meta',style:'display:block'},'ใช้กับทั้งแอปและระบบออเดอร์ เครื่องอื่นจะออกจากระบบ'),...inputs,msg,btn);
+}
+function idleCard(){
+  const me=meAdmin(),cur=me&&me.idle_minutes||15;let val=String(cur),busy=false;
+  const msg=h('div'),btn=h('button',{type:'button',class:'primary small'},'บันทึกเวลาออกเวร');
+  const upd=()=>{const n=intIn(val,1,120);msg.replaceChildren(...(n==null?[h('div',{class:'meta over',style:'display:block'},'ใส่ 1–120 นาที')]:[]));btn.disabled=busy||n==null};
+  btn.onclick=async()=>{busy=true;upd();try{await api('/v1/preferences',{idleMinutes:intIn(val,1,120)});toast('บันทึกเวลาออกเวรแล้ว');poll(true)}catch(e){toast(e.message)}busy=false;upd()};
+  upd();
+  return h('div',{class:'ocard setcard'},h('b',null,'การเข้าเวรอัตโนมัติ'),
+    h('div',{class:'meta',style:'display:block'},'เมื่อกดยืนยันตอบข้อความหรือส่งรูป ระบบจะเข้าเวรและรับแชทให้เอง หากมีผู้ดูแลอื่นต้องส่งต่อก่อน'),
+    sfld('ออกเวรเมื่อไม่ใช้งานแอป (นาที)',tin(val,x=>{val=x;upd()},{mode:'numeric'}),'เริ่มต้น 15 นาที • เมื่อออกเวร แชทที่คุณดูแลจะกลับคิวกลาง โดยร่างยังอยู่'),msg,btn);
+}
+
+// ---- ร้าน: production days, deposit and price summary for everyone (the owner edits); the owner's shop settings
+function openShopSettings(onClose){
+  const L=sfLayer('ตั้งค่าร้าน',onClose),owner=S.session.role==='owner';
+  const production=draftCard({title:'วันผลิตสำหรับยืนยันสั่งงาน',desc:'ใช้คำนวณวันผลิตเสร็จตอนยืนยันสั่งงานจากแชท นับเป็นวันปฏิทิน',
+    load:()=>rpc('inbox_production_settings',{}),canEdit:s=>s.can_edit===true,
+    draft:s=>({min:String(s.production_days_min),max:String(s.production_days_max),up:!!s.assume_upcountry}),
+    invalid:d=>{const a=intIn(d.min,1,60),b=intIn(d.max,1,60);return a==null||b==null?'วันผลิตต้องเป็น 1–60 วัน':a>b?'วันเร็วสุดต้องไม่เกินวันช้าสุด':''},
+    fields:(d,c)=>{const off=!c.edit,up=h('input',{type:'checkbox',checked:d.up,disabled:off,onchange:()=>{d.up=up.checked;c.changed()}});
+      return [h('div',{class:'pmpair'},sfld('ผลิตเสร็จเร็วสุด (วัน)',tin(d.min,v=>{d.min=v;c.changed()},{mode:'numeric',off})),sfld('ผลิตเสร็จช้าสุด (วัน)',tin(d.max,v=>{d.max=v;c.changed()},{mode:'numeric',off}))),
+        h('label',{class:'chk'},up,' ยังไม่รู้ปลายทาง ให้คิดเวลาขนส่งแบบต่างจังหวัดไว้ก่อน'),off?onlyOwner.cloneNode(true):null]},
+    save:d=>rpc('inbox_set_production_settings',{p_min:intIn(d.min,1,60),p_max:intIn(d.max,1,60),p_assume_upcountry:d.up}),saveTitle:'บันทึกวันผลิต',done:'บันทึกวันผลิตแล้ว'});
+  const deposit=draftCard({title:'มัดจำ',desc:'บอทใช้กติกานี้ตอบลูกค้าเรื่องมัดจำ',load:()=>rpc('inbox_deposit_settings',{}),canEdit:s=>s.can_edit===true,
+    draft:s=>({t:plainNum(s.threshold),p:String(s.percent)}),
+    invalid:d=>numOk(d.t,0,1000000)==null||intIn(d.p,1,100)==null?'ยอด 0–1,000,000 บาท และมัดจำ 1–100%':'',
+    fields:(d,c)=>{const off=!c.edit;return [h('div',{class:'pmpair'},sfld('ยอดรวมเกิน (บาท)',tin(d.t,v=>{d.t=v;c.changed()},{mode:'decimal',off})),sfld('มัดจำ (%)',tin(d.p,v=>{d.p=v;c.changed()},{mode:'numeric',off}))),
+      h('div',{class:'meta',style:'display:block'},'ยอดไม่เกินนี้ไม่ต้องมัดจำ: คอนเฟิร์มแบบก่อนแล้วชำระเต็มเพื่อสั่งผลิต · เกินนี้มัดจำก่อน ที่เหลือชำระตอนคอนเฟิร์มแบบ'),off?onlyOwner.cloneNode(true):null]},
+    save:d=>rpc('inbox_set_deposit_settings',{p_threshold:numOk(d.t,0,1000000),p_percent:intIn(d.p,1,100)}),saveTitle:'บันทึกกติกามัดจำ',done:'บันทึกกติกามัดจำแล้ว'});
+  const summary=draftCard({title:'ข้อความสรุปราคา',desc:'ข้อความของปุ่ม สรุปราคา ในออเดอร์',load:()=>rpc('inbox_price_summary_settings',{}),canEdit:s=>s.can_edit===true,
+    draft:s=>({item_line:s.item_line||'',summary:s.summary||'',with_payment:s.with_payment||'',shipping:{...(s.shipping||{})}}),
+    fields:(d,c)=>{const off=!c.edit;return [h('div',{class:'meta',style:'display:block'},'ใช้ {ชื่อ} แทนข้อมูลของออเดอร์ — บรรทัดสินค้า: {สินค้า} {ขนาด} {จำนวน} {ราคา} · ข้อความสรุป: {รายการ} {ส่วนลด} {จัดส่ง} {ค่าส่ง} {ยอดรวม} {วันส่งงาน} {เลขออเดอร์} · พร้อมช่องทางโอน: {สรุปรายการ} ด้วย'),
+      sfld('บรรทัดสินค้า (ต่อ 1 รายการ)',tin(d.item_line,v=>{d.item_line=v;c.changed()},{off})),
+      sfld('สรุปรายการ',tin(d.summary,v=>{d.summary=v;c.changed()},{area:true,rows:5,off})),
+      sfld('สรุปรายการ + ช่องทางโอนเงิน',tin(d.with_payment,v=>{d.with_payment=v;c.changed()},{area:true,rows:9,off})),
+      h('div',{class:'setsub'},'ข้อความวิธีจัดส่ง ({ค่าส่ง} ใช้ได้)'),
+      ...SHIP_METHODS.map(([k,l])=>sfld(l,tin(d.shipping[k]||'',v=>{d.shipping[k]=v;c.changed()},{off}))),off?onlyOwner.cloneNode(true):null]},
+    // The whole shipping map goes back, so a method this screen does not list keeps its text.
+    save:d=>rpc('inbox_set_price_summary_settings',{p_settings:{item_line:d.item_line,summary:d.summary,with_payment:d.with_payment,shipping:d.shipping}}),done:'บันทึกข้อความสรุปราคาแล้ว'});
+  L.body.append(production,deposit,summary);
+  if(!owner){L.body.append(h('div',{class:'meta',style:'display:block;padding:0 4px'},'เวลาผลิต วิธีจัดส่ง วันหยุด ข้อความลัดของร้าน และแท็กคลังผลงาน เฉพาะเจ้าของร้านตั้งค่าได้'));return}
+  // Owner: one draft for production, shipping and holidays (they save together, like the Mac app), then quick texts and tags.
+  const qt=h('div',{class:'ocard setcard'}),tags=h('div',{class:'ocard setcard'});
+  const shop=draftCard({title:'เวลาผลิต จัดส่ง และวันหยุด',desc:'ใช้วางแผนย้อนจากวันใช้งาน • ระบบข้ามวันหยุดตอนคำนวณวันผลิต',load:()=>rpc('inbox_shop_settings',{}),
+    draft:s=>({art:String(s.production_days_with_artwork),design:String(s.production_days_with_design),cap:String(s.daily_capacity),
+      rules:(s.courier_rules||[]).map(r=>({method:r.method,label:r.label||'',fee:r.fee==null?'':plainNum(r.fee),cutoff_time:r.cutoff_time||'',transit_days:String(r.transit_days??0),
+        up:r.transit_days_upcountry==null?'':String(r.transit_days_upcountry),ships_on_days:(r.ships_on_days||[]).slice().sort()})),holidays:(s.shop_holidays||[]).slice()}),
+    invalid:d=>{
+      if(intIn(d.art,0,60)==null||intIn(d.design,0,60)==null)return 'วันผลิตต้องเป็น 0–60 วัน';
+      if(intIn(d.cap,1,500)==null)return 'คิวผลิตต่อวัน 1–500 ชิ้น';
+      for(const r of d.rules){const n=shipName(r.method);
+        if(!r.label.trim())return 'ใส่ชื่อที่แสดงของ '+n;
+        if(r.fee.trim()&&numOk(r.fee,0,100000)==null)return 'ค่าส่ง '+n+' ต้องเป็นตัวเลข (เว้นว่าง = ตามจริง)';
+        if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(r.cutoff_time.trim()))return 'เวลาตัดรอบ '+n+' ต้องเป็นแบบ 15:00';
+        if(intIn(r.transit_days,0,60)==null||(r.up.trim()&&intIn(r.up,0,60)==null))return 'วันขนส่ง '+n+' ต้องเป็นจำนวนเต็ม 0–60'}
+      return ''},
+    fields:(d,c)=>{
+      const add=h('input',{type:'date'});
+      return [h('div',{class:'setsub'},'เวลาผลิต และคิวงาน'),
+        h('div',{class:'pmpair'},sfld('ลูกค้าส่งไฟล์มาเอง (วัน)',tin(d.art,v=>{d.art=v;c.changed()},{mode:'numeric'})),sfld('ร้านออกแบบให้ (วัน)',tin(d.design,v=>{d.design=v;c.changed()},{mode:'numeric'}))),
+        sfld('คิวผลิตต่อวัน (ชิ้น)',tin(d.cap,v=>{d.cap=v;c.changed()},{mode:'numeric'})),
+        h('div',{class:'setsub'},'วิธีจัดส่ง'),
+        ...d.rules.map(r=>h('div',{class:'shiprule'},h('div',{class:'pmname'},h('span',{class:'wtag',style:'--c:var(--accent)'},shipName(r.method))),
+          sfld('ชื่อที่แสดง',tin(r.label,v=>{r.label=v;c.changed()})),
+          h('div',{class:'pmpair'},sfld('ค่าส่ง (บาท)',tin(r.fee,v=>{r.fee=v;c.changed()},{mode:'decimal',ph:'ตามจริง'})),sfld('ตัดรอบส่ง',tin(r.cutoff_time,v=>{r.cutoff_time=v;c.changed()},{ph:'15:00'}))),
+          h('div',{class:'pmpair'},sfld('ถึงมือลูกค้า (วัน)',tin(r.transit_days,v=>{r.transit_days=v;c.changed()},{mode:'numeric'})),sfld('ต่างจังหวัด (วัน)',tin(r.up,v=>{r.up=v;c.changed()},{mode:'numeric',ph:'-'}))),
+          h('div',{class:'fld'},h('span',null,'วันที่ส่งได้'),h('div',{class:'daychips'},...WEEK_TH.map((w,i)=>h('button',{type:'button',class:'fchip'+(r.ships_on_days.includes(i)?' on':''),
+            onclick:()=>{r.ships_on_days=r.ships_on_days.includes(i)?r.ships_on_days.filter(x=>x!==i):[...r.ships_on_days,i].sort();c.redraw()}},w)))))),
+        h('div',{class:'setsub'},'วันหยุดร้าน'),
+        d.holidays.length?h('div',{class:'daychips'},...d.holidays.map(x=>h('span',{class:'holchip'},holidayText(x),h('button',{type:'button','aria-label':'ลบวันหยุด '+x,onclick:()=>{d.holidays=d.holidays.filter(y=>y!==x);c.redraw()}},'×')))):h('div',{class:'meta'},'ยังไม่มีวันหยุด'),
+        h('div',{class:'holadd'},add,h('button',{type:'button',class:'sumbtn small',onclick:()=>{const v=add.value;if(!v)return;if(!d.holidays.includes(v))d.holidays=[...d.holidays,v].sort();c.redraw()}},'เพิ่มวันหยุด'))]},
+    save:d=>rpc('inbox_update_shop_settings',{p_patch:{production_days_with_artwork:intIn(d.art,0,60),production_days_with_design:intIn(d.design,0,60),daily_capacity:intIn(d.cap,1,500),
+      courier_rules:d.rules.map(r=>{const o={method:r.method,label:r.label.trim(),fee:r.fee.trim()?numOk(r.fee,0,100000):null,cutoff_time:r.cutoff_time.trim(),transit_days:intIn(r.transit_days,0,60),ships_on_days:r.ships_on_days};
+        if(r.up.trim())o.transit_days_upcountry=intIn(r.up,0,60);return o}),shop_holidays:d.holidays}}),
+    saveTitle:'บันทึกตั้งค่าร้าน',done:'บันทึกตั้งค่าร้านแล้ว'});
+  // Quick texts and tags save on their own (their own keys) and pass the fresh settings to the other cards.
+  const fresh=s=>shop.setData(s);
+  const firstLoad=shop.setData;shop.setData=(s,r)=>{firstLoad(s,r);drawQt(s);drawTags(s)};
+  function drawQt(s){
+    const list=s.quick_texts||[];
+    qt.replaceChildren(h('div',{class:'otop'},h('b',null,'ข้อความลัดของร้าน'),h('button',{type:'button',class:'sumbtn small',onclick:()=>editShopTexts(list,fresh)},'แก้ไข')),
+      h('div',{class:'meta',style:'display:block'},'ทุกคนเห็นเหมือนกัน เช่น ที่อยู่ร้าน เลขบัญชี ใช้ในช่องตอบแชท • '+list.length+' ข้อความ'),
+      ...(list.length?list.map(q=>h('div',{class:'qtrow'},h('b',null,q.label),h('small',null,q.body))):[h('div',{class:'meta'},'ยังไม่มีข้อความลัดของร้าน')]));
+  }
+  async function tagAct(fn,msg){try{await fn();toast(msg);fresh(await rpc('inbox_shop_settings',{}))}catch(e){toast(e.message)}}
+  const saveTags=list=>tagAct(()=>rpc('inbox_update_shop_settings',{p_patch:{portfolio_tags:list}}),'บันทึกแท็กแล้ว');
+  function drawTags(s){
+    const t=(s.tags||[]).map(x=>x.tag),input=h('input',{type:'text',placeholder:'เพิ่มแท็ก'});
+    tags.replaceChildren(h('b',null,'แท็กคลังผลงาน ('+t.length+')'),h('div',{class:'meta',style:'display:block'},'ใช้ตอนอัปโหลดรูปและกรองรูป'),
+      ...(s.tags||[]).map((x,i)=>h('div',{class:'pmrow'},
+        h('div',{class:'pmarrows'},h('button',{type:'button','aria-label':'เลื่อนขึ้น',disabled:i===0,onclick:()=>{const a=t.slice();[a[i-1],a[i]]=[a[i],a[i-1]];saveTags(a)}},'▲'),
+          h('button',{type:'button','aria-label':'เลื่อนลง',disabled:i===t.length-1,onclick:()=>{const a=t.slice();[a[i+1],a[i]]=[a[i],a[i+1]];saveTags(a)}},'▼')),
+        h('div',{class:'pmmain'},h('div',{class:'pmname'},h('span',null,x.tag),h('small',{class:'meta'},x.count+' รูป'))),
+        h('button',{type:'button',class:'pmic','aria-label':'เปลี่ยนชื่อแท็ก '+x.tag,onclick:()=>{
+          const to=(prompt('เปลี่ยนชื่อแท็ก “'+x.tag+'” เป็น\n(ตั้งชื่อซ้ำแท็กเดิมเพื่อรวมกัน)',x.tag)||'').trim();
+          if(!to||to===x.tag)return;
+          if(t.includes(to)&&!confirm('รวมแท็ก “'+x.tag+'” เข้ากับ “'+to+'”? รูป '+x.count+' รูปจะเปลี่ยนแท็ก ย้อนกลับไม่ได้'))return;
+          tagAct(()=>rpc('inbox_rename_tag',{p_from:x.tag,p_to:to}),'เปลี่ยนชื่อแท็กแล้ว')}},'✎'),
+        h('button',{type:'button',class:'pmic danger','aria-label':'ลบแท็ก '+x.tag,onclick:()=>{
+          if(confirm('ลบแท็ก “'+x.tag+'”? จะลบออกจากรายการและจากรูปทุกใบ ('+x.count+' รูป) ย้อนกลับไม่ได้'))tagAct(()=>rpc('inbox_delete_tag',{p_tag:x.tag}),'ลบแท็ก “'+x.tag+'” แล้ว')}},'🗑'))),
+      h('div',{class:'holadd'},input,h('button',{type:'button',class:'sumbtn small',onclick:()=>{const v=input.value.trim();if(v&&!t.includes(v))saveTags([...t,v])}},'เพิ่ม')),
+      ...((s.unlisted_tags||[]).length?[h('div',{class:'meta',style:'display:block'},'แท็กที่มีในรูปแต่ยังไม่อยู่ในรายการ'),
+        h('div',{class:'daychips'},...s.unlisted_tags.map(x=>h('button',{type:'button',class:'fchip',onclick:()=>saveTags([...t,x.tag])},'+ '+x.tag+' ('+x.count+')')))]:[]));
+  }
+  qt.append(h('div',{class:'spin'}));tags.append(h('div',{class:'spin'}));
+  L.body.append(shop,qt,tags);
+}
+function editShopTexts(initial,onSaved){
+  const rows=initial.map(q=>({id:q.id,label:q.label||'',body:q.body||''}));
+  const ov=h('div',{class:'overlay',style:'z-index:60'}),done=()=>ov.remove();
+  const list=h('div',{class:'qtedit'}),count=h('small',{class:'meta'}),err=h('div'),ok=h('button',{type:'button',class:'primary'},'บันทึก');
+  const addBtn=h('button',{type:'button',class:'sumbtn small',onclick:()=>{rows.push({id:uuid().toLowerCase(),label:'',body:''});draw()}},'+ เพิ่มข้อความ');
+  function draw(){
+    list.replaceChildren(...rows.map(r=>h('div',{class:'qtcard'},
+      h('div',{class:'holadd'},(()=>{const i=tin(r.label,v=>{r.label=v.slice(0,40)},{ph:'ชื่อปุ่ม เช่น ที่อยู่ร้าน'});i.maxLength=40;return i})(),
+        h('button',{type:'button',class:'pmic danger','aria-label':'ลบข้อความ '+r.label,onclick:()=>{rows.splice(rows.indexOf(r),1);draw()}},'🗑')),
+      (()=>{const t=tin(r.body,v=>{r.body=v.slice(0,2000)},{area:true,rows:3,ph:'ข้อความ'});t.maxLength=2000;return t})())),
+      ...(rows.length?[]:[h('div',{class:'empty small'},'ยังไม่มีข้อความ')]));
+    count.textContent=rows.length+'/20';addBtn.disabled=rows.length>=20;
+  }
+  ok.onclick=async()=>{
+    if(rows.some(r=>!r.label.trim()||!r.body.trim())){err.replaceChildren(h('div',{class:'note err'},'ใส่ชื่อปุ่มและข้อความให้ครบทุกอัน หรือลบอันที่ไม่ใช้'));return}
+    ok.disabled=true;ok.textContent='กำลังบันทึก…';err.replaceChildren();
+    try{const s=await rpc('inbox_update_shop_settings',{p_patch:{quick_texts:rows.map(r=>({id:r.id,label:r.label.trim(),body:r.body}))}});
+      done();toast('บันทึกข้อความลัดของร้านแล้ว '+(s.quick_texts||[]).length+' รายการ');onSaved(s)}
+    catch(e){err.replaceChildren(h('div',{class:'note err'},e.message));ok.disabled=false;ok.textContent='บันทึก'}
+  };
+  draw();
+  ov.append(h('div',{class:'sheet tall'},sheetHead('ข้อความลัดของร้าน',done),h('div',{class:'meta',style:'display:block'},'ทุกคนเห็นข้อความเหล่านี้ เช่น ที่อยู่ร้าน เลขบัญชี'),list,h('div',{class:'holadd'},addBtn,count),err,ok));
+  ov.onclick=e=>{if(e.target===ov)done()};document.body.append(ov);
+}
+// ---- จัดการสินค้า › ส่วนลดและราคาขนาดพิเศษ (owner): the Mac สินค้า tab's lower half.
+function productExtrasCard(after){
+  let rkey=0;
+  return draftCard({title:'ส่วนลด และราคาขนาดพิเศษ',desc:'เพดานส่วนลดของแอดมิน (เกินต้องให้เจ้าของร้านอนุมัติ) · ราคาขนาดพิเศษ = สูง × กว้าง (ซม.) × ตัวคูณ',
+    load:()=>rpc('inbox_shop_settings',{}),
+    draft:s=>({max:plainNum(s.max_discount_percent_admin),reasons:(s.discount_reasons||[]).join(', '),
+      rates:(s.custom_size_rates||[{id:'default',name:'มาตรฐาน',rate:s.custom_size_rate??0.1}]).map(r=>({key:'k'+(rkey++),id:r.id,name:r.name,rate:String(r.rate)}))}),
+    invalid:d=>{if(numOk(d.max,0,100)==null)return 'เพดานส่วนลดต้องเป็นตัวเลข 0–100';
+      for(const r of d.rates){if(!r.name.trim())return 'ใส่ชื่อตัวคูณให้ครบ';if(numOk(r.rate,0,100)==null)return 'ตัวคูณ “'+r.name.trim()+'” ต้องเป็นตัวเลข 0–100'}return ''},
+    fields:(d,c)=>{const s=c.data,multi=s.custom_size_rates!=null,used=s.custom_size_rate_used||{};
+      return [h('div',{class:'pmpair'},sfld('เพดานส่วนลดของแอดมิน (%)',tin(d.max,v=>{d.max=v;c.changed()},{mode:'decimal',ph:'15'})),h('span')),
+        sfld('เหตุผลส่วนลดที่ใช้บ่อย',tin(d.reasons,v=>{d.reasons=v;c.changed()},{ph:'ลูกค้าประจำ, โปรโมชั่น'}),'คั่นด้วยจุลภาค (,)'),
+        h('div',{class:'setsub'},'ตัวคูณราคาขนาดพิเศษ'),
+        ...d.rates.map((r,i)=>{const n=r.id&&used[r.id]||0,ex=numIn(r.rate);return h('div',{class:'shiprule'},
+          h('div',{class:'pmname'},i===0?h('span',{class:'wtag',style:'--c:var(--muted)'},'ค่าเริ่มต้น'):null,n?h('small',{class:'meta'},'ใช้ใน '+n+' สินค้า'):null,
+            i>0?h('button',{type:'button',class:'linkbtn danger',style:'margin-left:auto',onclick:()=>{if(n&&!confirm('ลบตัวคูณนี้? สินค้า '+n+' รายการที่ใช้อยู่จะกลับไปใช้ค่าเริ่มต้น (มีผลเมื่อกดบันทึก)'))return;d.rates.splice(i,1);c.redraw()}},'ลบ'):null),
+          h('div',{class:'pmpair'},sfld('ชื่อ',tin(r.name,v=>{r.name=v;c.changed()},{ph:'เช่น ไวนิล'})),
+            sfld('ตัวคูณ',tin(r.rate,v=>{r.rate=v;c.changed()},{mode:'decimal',ph:'0.1'}),Number.isFinite(ex)&&ex!=null?'สูง 200 กว้าง 100 = '+shopMoney(200*100*ex)+' บาท':null)))}),
+        multi&&d.rates.length<20?h('button',{type:'button',class:'linkbtn pmadd',onclick:()=>{d.rates.push({key:'k'+(rkey++),id:null,name:'',rate:''});c.redraw()}},'+ เพิ่มตัวคูณ'):null,
+        multi?null:h('div',{class:'meta',style:'display:block'},'ระบบกลางยังไม่รองรับตัวคูณหลายแบบ')]},
+    save:(d,s)=>{
+      const rates=d.rates.map(r=>{const o={name:r.name.trim(),rate:numOk(r.rate,0,100)};if(r.id)o.id=r.id;return o});
+      const p={max_discount_percent_admin:numOk(d.max,0,100),discount_reasons:d.reasons.split(',').map(x=>x.trim()).filter(Boolean)};
+      if(s.custom_size_rates!=null)p.custom_size_rates=rates;else if(rates.length)p.custom_size_rate=rates[0].rate;
+      return rpc('inbox_update_shop_settings',{p_patch:p})},
+    after,done:'บันทึกแล้ว'});
+}
+// ---- ผู้ใช้และแอดมิน (owner): shop accounts with their Inbox access on the same row.
+const ROLE_TH={owner:'เจ้าของร้าน',admin:'แอดมิน',production:'ฝ่ายผลิต'};
+function openShopUsers(onClose){
+  const L=sfLayer('ผู้ใช้และแอดมิน',onClose);
+  let data=null,busy=false;
+  const inboxOf=id=>(S.state&&S.state.admins||[]).find(a=>String(a.id).toLowerCase()===String(id).toLowerCase());
+  const badge=(t,c)=>h('span',{class:'wtag',style:'--c:'+c},t);
+  const inboxBadge=a=>a.active?badge('Inbox ใช้งานอยู่','var(--ok)'):badge('Inbox ถูกระงับ','var(--danger)');
+  async function act(fn,msg){busy=true;draw();try{const r=await fn();if(r&&r.users)data=r;if(msg)toast(msg)}catch(e){toast(e.message)}busy=false;draw()}
+  async function inbox(a,on){
+    if(!on&&!confirm('ระงับ Inbox ของ '+a.name+'?\n\nออกจากระบบทันที และแชทที่ดูแลอยู่กลับเข้าคิวกลาง'))return;
+    await act(async()=>{await api('/v1/admins/active',{id:a.id,active:on});await poll(true)},on?'เปิด Inbox ของ '+a.name+' แล้ว':'ระงับ Inbox ของ '+a.name+' แล้ว');
+  }
+  function draw(){
+    if(!data){return}
+    const known=new Set(data.users.map(u=>String(u.id).toLowerCase()));
+    const inboxOnly=(S.state&&S.state.admins||[]).filter(a=>!known.has(String(a.id).toLowerCase()));
+    L.body.replaceChildren(h('div',{class:'pmhead'},h('div',{class:'meta',style:'display:block;flex:1'},'บัญชีร้าน: เข้าแอปร้านและระบบออเดอร์ • Inbox: เข้าแอปนี้ ระงับแล้วออกจากระบบทันที'),
+        h('button',{type:'button',class:'sumbtn small go',disabled:busy,onclick:addUser},'+ เพิ่มผู้ใช้')),
+      ...data.users.map(u=>{
+        const me=String(u.id)===String(data.me),a=inboxOf(u.id);
+        const role=h('select',{disabled:busy||me,'aria-label':'สิทธิ์ของ '+u.display_name},...Object.entries(ROLE_TH).map(([k,l])=>h('option',{value:k},l)));role.value=u.role;
+        role.onchange=()=>{const to=role.value;if(!confirm('เปลี่ยนสิทธิ์ของ '+u.display_name+' เป็น '+ROLE_TH[to]+'?')){role.value=u.role;return}
+          act(()=>rpc('inbox_set_user_role',{p_user:u.id,p_role:to,p_active:u.is_active}),'บันทึกสิทธิ์ของ '+u.display_name+' แล้ว')};
+        const acct=h('input',{type:'checkbox',checked:u.is_active,disabled:busy||me,'aria-label':'บัญชีร้านของ '+u.display_name,onchange:()=>{
+          if(!acct.checked&&!confirm('ปิดบัญชีร้านของ '+u.display_name+'?')){acct.checked=true;return}
+          act(()=>rpc('inbox_set_user_role',{p_user:u.id,p_role:u.role,p_active:acct.checked}),'บันทึกสิทธิ์ของ '+u.display_name+' แล้ว')}});
+        const sub=[u.full_name,u.phone].filter(Boolean).join(' • ');
+        return h('div',{class:'ocard usercard'+(u.is_active?'':' off')},
+          h('div',{class:'otop'},h('b',null,u.display_name+(me?' (ฉัน)':'')),h('button',{type:'button',class:'pmic','aria-label':'แก้ชื่อและเบอร์ของ '+u.display_name,disabled:busy,onclick:()=>editUser(u)},'✎')),
+          sub?h('small',{class:'meta'},sub):null,
+          h('div',{class:'pmname'},a?inboxBadge(a):badge('ไม่ได้ใช้ Inbox','var(--muted)'),u.is_active?null:badge('ปิดบัญชีร้าน','var(--danger)')),
+          h('div',{class:'userctl'},h('label',{class:'fld'},h('span',null,'สิทธิ์'),role),h('label',{class:'chk'},acct,' บัญชีร้าน'),
+            a&&!me?h('button',{type:'button',class:'sumbtn small',disabled:busy,onclick:()=>inbox(a,!a.active)},a.active?'ระงับ Inbox':'เปิด Inbox'):null));
+      }),
+      ...inboxOnly.map(a=>h('div',{class:'ocard usercard'},h('div',{class:'otop'},h('b',null,a.name),badge('ไม่มีบัญชีร้าน','var(--muted)')),
+        h('div',{class:'pmname'},inboxBadge(a)),a.id!==S.session.id?h('div',{class:'userctl'},h('button',{type:'button',class:'sumbtn small',disabled:busy,onclick:()=>inbox(a,!a.active)},a.active?'ระงับ Inbox':'เปิด Inbox')):null)));
+  }
+  function editUser(u){
+    const v={nick:u.display_name,full:u.full_name||'',phone:u.phone||''};
+    const ov=h('div',{class:'overlay',style:'z-index:60'}),done=()=>ov.remove(),err=h('div'),ok=h('button',{type:'button',class:'primary'},'บันทึก');
+    ok.onclick=async()=>{if(!v.nick.trim()){err.replaceChildren(h('div',{class:'note err'},'ต้องมีชื่อเล่น'));return}
+      ok.disabled=true;try{data=await rpc('inbox_update_user',{p_user:u.id,p_display_name:v.nick,p_full_name:v.full,p_phone:v.phone});done();toast('บันทึกแล้ว');draw()}
+      catch(e){err.replaceChildren(h('div',{class:'note err'},e.message));ok.disabled=false}};
+    ov.append(h('div',{class:'sheet'},sheetHead('แก้ข้อมูลผู้ใช้',done),sfld('ชื่อเล่น',tin(v.nick,x=>v.nick=x)),sfld('ชื่อ-นามสกุลจริง',tin(v.full,x=>v.full=x)),
+      sfld('เบอร์โทร',tin(v.phone,x=>v.phone=x,{mode:'tel',type:'tel'})),err,ok));
+    ov.onclick=e=>{if(e.target===ov)done()};document.body.append(ov);
+  }
+  function addUser(){
+    const v={id:'',name:'',pw:''};
+    const ov=h('div',{class:'overlay',style:'z-index:60'}),done=()=>ov.remove(),err=h('div'),ok=h('button',{type:'button',class:'primary'},'เพิ่มผู้ใช้');
+    ok.onclick=async()=>{
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.id.trim())||!v.name.trim()){err.replaceChildren(h('div',{class:'note err'},'กรอกอีเมลและชื่อที่แสดงให้ถูกต้อง'));return}
+      if(v.pw&&v.pw.length<12){err.replaceChildren(h('div',{class:'note err'},'รหัสผ่านสั้นกว่า 12 ตัวอักษร'));return}
+      ok.disabled=true;ok.textContent='กำลังเพิ่ม…';
+      try{await api('/v1/admins',{id:v.id.trim(),name:v.name.trim(),password:v.pw,role:'admin'});done();toast('เพิ่ม '+v.name.trim()+' แล้ว');await poll(true);load()}
+      catch(e){err.replaceChildren(h('div',{class:'note err'},e.message));ok.disabled=false;ok.textContent='เพิ่มผู้ใช้'}};
+    ov.append(h('div',{class:'sheet tall'},sheetHead('เพิ่มผู้ใช้',done),h('div',{class:'meta',style:'display:block'},'สร้างบัญชีใหม่ หรือให้บัญชีร้านที่มีอยู่แล้วใช้ Inbox ได้'),
+      sfld('อีเมล',tin('',x=>v.id=x,{type:'email',mode:'email',ph:'name@example.com'})),sfld('ชื่อที่แสดง',tin('',x=>v.name=x)),
+      sfld('รหัสผ่านเริ่มต้น (บัญชีใหม่)',tin('',x=>v.pw=x,{type:'password',ac:'new-password'}),'อย่างน้อย 12 ตัวอักษร • อีเมลที่มีบัญชีอยู่แล้ว: เว้นว่างไว้ บัญชีจะใช้รหัสเดิม'),
+      h('div',{class:'meta',style:'display:block'},'บอกรหัสให้แอดมินไปเปลี่ยนเองในตั้งค่า › โปรไฟล์ • ผู้ใช้ใหม่ได้สิทธิ์แอดมิน เปลี่ยนสิทธิ์ได้ในหน้านี้'),err,ok));
+    ov.onclick=e=>{if(e.target===ov)done()};document.body.append(ov);
+  }
+  async function load(){try{data=await rpc('inbox_shop_settings',{});draw()}catch(e){L.body.replaceChildren(h('div',{class:'note err'},e.message))}}
+  L.body.append(h('div',{class:'spin'}));load();
 }
 
 // ---- orders linked to this chat
