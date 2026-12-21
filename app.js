@@ -94,6 +94,7 @@ const ICONS={
  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.6-5 6.5-5s5.5 1.5 6.5 5"/><circle cx="17" cy="9" r="2.5"/><path d="M17.2 14.6c2.1.4 3.6 1.9 4.3 4.4"/>',
  more:'<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
  tag:'<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.4"/>',image:'<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M21 16.5l-5-4.5-9.5 8"/>',
+ chart:'<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
  gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',send:'<path d="M4.5 12L20 4.5 14 20l-2.8-6.2z"/><path d="M11.2 13.8L20 4.5"/>',
  camera:'<path d="M4 8h3.2l1.8-2.8h6l1.8 2.8H20v11H4z"/><circle cx="12" cy="13" r="3.5"/>',bolt:'<path d="M13 2.5L5 14h6l-1 7.5 8-11.5h-6z"/>',
@@ -349,6 +350,7 @@ function goSection(k){
   else if(k==='settings')openSettings();
   else if(k==='more')openMore();
   else if(k==='watch')openWatch();
+  else if(k==='overview')openOverview();
   else openPlaceholder(k);
 }
 function openMore(){
@@ -356,6 +358,7 @@ function openMore(){
   const item=(ic,t,sub,k)=>h('button',{type:'button',class:'moreitem',onclick:()=>goSection(k)},icon(ic),h('span',{class:'mi'},h('b',null,t),h('small',null,sub)),h('span',{class:'chev'},'›'));
   root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'เพิ่มเติม')),menuTabs('more'),
     h('div',{class:'ordersbody full'},
+      S.session.role==='owner'?item('chart','ภาพรวมร้าน','ยอดขาย สินค้าขายดี ช่องทาง ยอดค้างชำระ','overview'):null,
       item('sparkle','สถานะออเดอร์ (AI)','AI อ่านแชทแล้วบอกว่าร้านยังค้างอะไรลูกค้า','watch'),
       item('tag','สินค้าและราคา','ขนาด ราคา ส่วนลด ค่าจัดส่ง','catalog'),
       item('image','คลังผลงาน','รูปผลงานและตารางราคา','portfolio'),
@@ -3215,6 +3218,108 @@ function openLearnedAnswers(owner,closeParent){
     st.judging=false;await load();
   }
   load();
+}
+
+// ---- ภาพรวมร้าน (owner only, inbox_orders_dashboard): the Mac OrdersDashboardView on the phone. A period is when the
+// customer uses the order (needed_by_date); cancelled orders are left out. Same numbers as the Mac and the Orders web.
+const DASH_PERIODS={day:{tab:'วัน',title:'รายวัน',span:'14 วันล่าสุด',prev:'เมื่อวาน',now:'วันนี้'},
+  week:{tab:'สัปดาห์',title:'รายสัปดาห์',span:'8 สัปดาห์ล่าสุด',prev:'สัปดาห์ก่อน',now:'สัปดาห์นี้'},
+  month:{tab:'เดือน',title:'รายเดือน',span:'6 เดือนล่าสุด',prev:'เดือนก่อน',now:''}};
+const ISO_TH_M=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'],ISO_TH_D=['อา','จ','อ','พ','พฤ','ศ','ส'];
+const isoNum=s=>Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10))/864e5;
+const isoStr=n=>new Date(n*864e5).toISOString().slice(0,10);
+const isoAdd=(s,d)=>isoStr(isoNum(s)+d);
+const isoWeekday=s=>new Date(isoNum(s)*864e5).getUTCDay();
+const isoMonday=s=>isoAdd(s,-((isoWeekday(s)+6)%7));
+const isoShort=(s,wd)=>(wd?ISO_TH_D[isoWeekday(s)]+' ':'')+(+s.slice(8,10))+' '+ISO_TH_M[+s.slice(5,7)-1];
+const isoMonth=s=>ISO_TH_M[+s.slice(5,7)-1]+' '+String(+s.slice(0,4)+543).slice(-2);
+const shopMoney=v=>{const s=Math.round(v*100);return s%100===0?(s/100).toLocaleString('en-US'):(s/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})};
+function dashData(data,period){
+  const today=String(data.today).slice(0,10),out={};
+  const ranges=[];
+  if(period==='day')for(let b=13;b>=0;b--){const d=isoAdd(today,-b);ranges.push([d,d,isoShort(d),isoShort(d,true)])}
+  else if(period==='week'){const mon=isoMonday(today);for(let b=7;b>=0;b--){const s=isoAdd(mon,-7*b),e=isoAdd(s,6);ranges.push([s,e,isoShort(s),isoShort(s)+' – '+isoShort(e)])}}
+  else{const y=+today.slice(0,4),m=+today.slice(5,7)-1;for(let b=5;b>=0;b--){const i=y*12+m-b,k=String(Math.floor(i/12)).padStart(4,'0')+'-'+String(i%12+1).padStart(2,'0');ranges.push([k+'-01',k+'-31',isoMonth(k),isoMonth(k)])}}
+  const rows=data.orders.filter(o=>o.status!=='cancelled');out.cancelled=data.orders.length-rows.length;
+  const within=(o,s,e)=>{const d=String(o.needed_by_date).slice(0,10);return d>=s&&d<=e};
+  out.bars=ranges.map(([s,e,label,detail])=>{const inn=rows.filter(o=>within(o,s,e));return {label,detail,revenue:inn.reduce((a,o)=>a+o.total,0),orders:inn.length,rows:inn}});
+  out.name=period==='month'?ISO_TH_M[+today.slice(5,7)-1]:DASH_PERIODS[period].now;
+  const cur=out.bars[out.bars.length-1];
+  out.prev=out.bars.length>1?out.bars[out.bars.length-2].revenue:0;
+  out.revenue=cur.revenue;out.orders=cur.orders;out.pieces=cur.rows.reduce((a,o)=>a+o.items.reduce((x,i)=>x+i.quantity,0),0);
+  out.average=out.orders?Math.round(out.revenue/out.orders):0;
+  out.collected=rows.filter(o=>o.payment_status==='paid').reduce((a,o)=>a+o.total,0);
+  out.outstanding=rows.filter(o=>o.payment_status!=='paid'&&o.status!=='done').reduce((a,o)=>a+o.total-(o.deposit_amount||0),0);
+  const disc=rows.filter(o=>(o.discount_amount||0)>0);
+  out.discount=disc.reduce((a,o)=>a+o.discount_amount,0);out.discountOrders=disc.length;
+  const rm={};disc.forEach(o=>{const k=(o.discount_reason||'').trim()||'ไม่ระบุเหตุผล';rm[k]=rm[k]||[0,0];rm[k][0]++;rm[k][1]+=o.discount_amount});
+  out.reasons=Object.entries(rm).map(([reason,[count,amount]])=>({reason,count,amount})).sort((a,b)=>b.amount-a.amount);
+  const open=['inquiry','confirmed','designing','design_approved','in_production','ready_to_ship'];
+  out.late=rows.filter(o=>open.includes(o.status)&&o.ship_by_planned&&o.ship_by_planned<today).length;
+  out.active=rows.filter(o=>open.includes(o.status)).length;
+  const pm={},cm={};
+  rows.forEach(o=>{o.items.forEach(i=>{pm[i.product_name]=pm[i.product_name]||[0,0];pm[i.product_name][0]+=i.quantity;pm[i.product_name][1]+=i.line_total});
+    cm[o.source_channel]=cm[o.source_channel]||[0,0];cm[o.source_channel][0]++;cm[o.source_channel][1]+=o.total});
+  out.products=Object.entries(pm).map(([name,[qty,amount]])=>({name,qty,amount})).sort((a,b)=>b.amount-a.amount);
+  out.channels=Object.entries(cm).map(([channel,[orders,amount]])=>({channel,orders,amount})).sort((a,b)=>b.amount-a.amount);
+  return out;
+}
+const DASH_CH_COLOR={line:'#4f9a63',tiktok:'#a8443a',ig:'#3f7fb8'};
+function openOverview(){
+  S.ph='overview';
+  const st={rows:null,error:'',loading:false,period:localStorage.getItem('standbyy.dashPeriod')||'month',pick:null};
+  if(!DASH_PERIODS[st.period])st.period='month';
+  const box=h('div',{class:'ordersbody full dash'});
+  const reload=h('button',{type:'button','aria-label':'โหลดใหม่',onclick:()=>load()},'↻');
+  root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'ภาพรวมร้าน'),reload),menuTabs('more'),box);
+  pullRefresh(box,()=>load());
+  const mine=()=>S.ph==='overview';
+  const card=(title,sub,...kids)=>h('div',{class:'ocard'},h('b',null,title),sub?h('small',{class:'meta'},sub):null,...kids.filter(Boolean));
+  const tile=(label,value,unit,hint,tone)=>h('div',{class:'dtile'},h('small',null,label),h('div',{class:'dval'},h('b',{style:tone?'color:'+tone:''},value),h('span',null,unit)),h('small',null,hint));
+  function draw(){
+    if(!mine())return;
+    if(!st.rows){box.replaceChildren(...(st.error?[h('div',{class:'note err'},st.error)]:skel(4)));return}
+    const P=DASH_PERIODS[st.period],d=dashData(st.rows,st.period);
+    const diff=d.prev>0?Math.round((d.revenue-d.prev)/d.prev*100):null;
+    const seg=h('div',{class:'tabs'},...Object.entries(DASH_PERIODS).map(([k,p])=>h('button',{type:'button',class:st.period===k?'on':'',onclick:()=>{st.period=k;st.pick=null;localStorage.setItem('standbyy.dashPeriod',k);draw()}},p.tab)));
+    const tiles=h('div',{class:'dtiles'},
+      tile('ยอดขาย '+d.name,shopMoney(d.revenue),'฿',diff==null?'ยังไม่มีข้อมูล'+P.prev+'เทียบ':(diff>=0?'▲ ':'▼ ')+Math.abs(diff)+'% เทียบ'+P.prev+' ('+shopMoney(d.prev)+' ฿)',null),
+      tile('ออเดอร์ '+d.name,String(d.orders),'ใบ',d.pieces+' ชิ้น · เฉลี่ย '+shopMoney(d.average)+' ฿/ใบ'),
+      tile('งานที่ยังไม่ปิด',String(d.active),'ใบ',d.late>0?'เลยกำหนดส่งแล้ว '+d.late+' ใบ':'ไม่มีงานเลยกำหนด',d.late>0?'var(--danger)':null),
+      tile('ยอดค้างชำระ',shopMoney(d.outstanding),'฿','เก็บครบแล้ว '+shopMoney(d.collected)+' ฿',d.outstanding>0?'var(--warn)':'var(--ok)'));
+    if(diff!=null)tiles.firstChild.lastChild.style.color=diff>=0?'var(--ok)':'var(--danger)';
+    if(d.late>0)tiles.children[2].lastChild.style.color='var(--danger)';
+    // Sales bars: the newest bar shows its amount; tap another bar to see its days, amount and orders.
+    const max=Math.max(1,...d.bars.map(b=>b.revenue)),pick=st.pick==null?d.bars.length-1:st.pick,pb=d.bars[pick];
+    const chart=d.bars.every(b=>!b.revenue)?h('div',{class:'empty small'},'ยังไม่มีข้อมูลยอดขาย'):h('div',null,
+      h('div',{class:'dchart'+(st.period==='day'?' dense':'')},...d.bars.map((b,i)=>h('button',{type:'button',class:'dbar'+(i===d.bars.length-1?' last':'')+(i===pick?' on':''),'aria-label':b.detail+' '+shopMoney(b.revenue)+' บาท '+b.orders+' ใบ',onclick:()=>{st.pick=i;draw()}},
+        h('i',{style:'height:'+(b.revenue>0?Math.max(2,b.revenue/max*100):0)+'%'}),h('small',null,b.label)))),
+      h('div',{class:'dpick'},h('span',null,pb.detail),h('b',null,shopMoney(pb.revenue)+' ฿'),h('small',null,pb.orders+' ใบ')));
+    const ptop=Math.max(1,d.products[0]?d.products[0].amount:1);
+    const products=d.products.length?d.products.slice(0,6).map(p=>h('div',{class:'drow'},h('div',{class:'dline'},h('span',null,p.name),h('small',null,p.qty+' ชิ้น'),h('b',null,shopMoney(p.amount))),
+      h('div',{class:'qbar thin'},h('div',{style:'width:'+(p.amount/ptop*100)+'%'})))):[h('div',{class:'meta'},'ยังไม่มีข้อมูล')];
+    const ctot=Math.max(1,d.channels.reduce((a,c)=>a+c.amount,0));
+    const chColor=c=>DASH_CH_COLOR[c]||'#4a5b6b';
+    const channels=d.channels.length?[h('div',{class:'dstack'},...d.channels.map(c=>h('i',{style:'flex:'+c.amount+';background:'+chColor(c.channel)}))),
+      ...d.channels.map(c=>h('div',{class:'dline'},h('em',{style:'background:'+chColor(c.channel)}),h('span',null,CHANNEL[c.channel]||c.channel),h('small',null,c.orders+' ใบ'),h('b',null,shopMoney(c.amount)),h('small',{class:'pct'},Math.round(c.amount/ctot*100)+'%')))]
+      :[h('div',{class:'meta'},'ยังไม่มีข้อมูล')];
+    const discounts=[h('div',{class:'dstats'},h('div',null,h('small',null,'ส่วนลดรวม'),h('b',{style:'color:var(--accent)'},shopMoney(d.discount)+' ฿')),
+        h('div',null,h('small',null,'ออเดอร์ที่มีส่วนลด'),h('b',null,d.discountOrders+' ใบ')),
+        h('div',null,h('small',null,'เฉลี่ยต่อใบที่ลด'),h('b',null,shopMoney(d.discountOrders?Math.round(d.discount/d.discountOrders):0)+' ฿'))),
+      ...d.reasons.slice(0,5).map(r=>h('div',{class:'dline'},h('span',null,r.reason),h('small',null,r.count+' ครั้ง'),h('b',{style:'color:var(--accent)'},'−'+shopMoney(r.amount)))),
+      d.discount===0?h('div',{class:'meta'},'ยังไม่มีการให้ส่วนลดในช่วงนี้'):null];
+    box.replaceChildren(...[h('div',{class:'meta'},'นับจากวันที่ลูกค้าใช้งาน · ไม่รวมออเดอร์ที่ยกเลิก ('+d.cancelled+' ใบ)'),seg,
+      st.error?h('div',{class:'note err'},st.error):null,tiles,
+      card('ยอดขาย'+P.title,P.span,chart),card('สินค้าขายดี','เรียงตามยอดเงิน',...products),
+      card('ออเดอร์มาจากช่องทางไหน',null,...channels),card('ส่วนลดที่ให้ไป','ดูว่าลดเพราะอะไรบ่อยสุด',...discounts)].filter(Boolean));
+  }
+  async function load(){
+    if(st.loading)return;st.loading=true;reload.disabled=true;
+    try{const r=await rpc('inbox_orders_dashboard',{});if(!mine())return;st.rows=r;st.error=''}
+    catch(e){st.error=e.message}
+    finally{st.loading=false;reload.disabled=false;draw()}
+  }
+  draw();load();
 }
 
 // ---- orders linked to this chat
