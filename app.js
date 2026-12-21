@@ -3535,10 +3535,10 @@ function openCustomerDuplicates(changed){
   layer.append(h('div',{class:'pickhead'},h('b',null,'ลูกค้าซ้ำ'),closeBtn(close,true)),body);document.body.append(layer);
   let groups=null,error='',busy=false;
   function draw(){
-    const intro=h('div',{class:'meta',style:'display:block'},'เบอร์ตรงกัน หรือ @handle ตรงกันในช่องทางเดียวกัน — กด รวมเข้า เพื่อย้ายออเดอร์ทั้งหมดไปไว้ที่คนที่เก็บไว้');
+    const intro=h('div',{class:'meta',style:'display:block'},'เบอร์ตรงกัน @handle ตรงกันในช่องทางเดียวกัน หรือเป็นแชทเดียวกัน — กด รวมเข้า เพื่อย้ายออเดอร์ทั้งหมดไปไว้ที่คนที่เก็บไว้');
     if(!groups){body.replaceChildren(intro,error?h('div',{class:'note err'},error):h('div',{class:'spin'}));return}
     body.replaceChildren(intro,...(error?[h('div',{class:'note err'},error)]:[]),...(groups.length?groups.map(g=>{const keep=g.customers[0];
-      return h('div',{class:'ocard'},h('small',{class:'meta'},g.kind==='phone'?'เบอร์เดียวกัน':'@handle เดียวกัน'),...g.customers.map(c=>h('div',{class:'dupe'},
+      return h('div',{class:'ocard'},h('small',{class:'meta'},g.kind==='phone'?'เบอร์เดียวกัน':g.kind==='chat'?'แชทเดียวกัน':'@handle เดียวกัน'),...g.customers.map(c=>h('div',{class:'dupe'},
         h('div',{class:'cmain'},h('b',null,c.display_name),h('small',null,[CHANNEL[c.channel]||c.channel,c.phone,c.channel_handle?'@'+c.channel_handle:null].filter(Boolean).join(' · '))),
         h('div',{class:'cside'},h('small',null,c.order_count+' ออเดอร์'),c.id===keep.id?h('span',{class:'wtag',style:'--c:var(--ok)'},'เก็บไว้'):
           h('button',{type:'button',class:'sumbtn small',disabled:busy,onclick:()=>merge(c,keep)},'รวมเข้า '+keep.display_name)))))}):[h('div',{class:'empty small'},'ไม่พบลูกค้าซ้ำ')]));
