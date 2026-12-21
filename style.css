@@ -407,3 +407,19 @@ body.brandfont .ono,body.brandfont .oamt{font-family:FCMinimalBold,system-ui,san
 /* documents */
 .docwrap{background:#d9d4cf;border-radius:12px;padding:10px;flex-shrink:0}
 .docpreview{display:block;width:100%;height:auto;box-shadow:0 2px 8px rgba(0,0,0,.2);background:#fff}
+/* new order */
+.bar .barbtn{border:1px solid rgba(255,255,255,.5);font-size:14px;white-space:nowrap;padding:6px 10px}
+.hits{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.hits .menuitem small{color:var(--muted)}
+.meta.warn{color:#9a6200}
+.pickedcust{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border-radius:10px;background:var(--chip,rgba(116,41,35,.08))}
+.pickedcust small{color:var(--muted)}
+.planbox{border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px;font-size:14px;border:1px solid}
+.planbox.ok{color:#2e7d32;background:rgba(46,125,50,.08);border-color:rgba(46,125,50,.3)}
+.planbox.tight{color:#9a6200;background:rgba(240,170,0,.1);border-color:rgba(240,170,0,.35)}
+.planbox.impossible{color:#b3261e;background:rgba(179,38,30,.08);border-color:rgba(179,38,30,.3)}
+.planbox .meta{color:inherit;opacity:.85}
+.nline{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-bottom:1px solid var(--line,rgba(0,0,0,.1))}
+.nline .irow{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.kv.total{border-top:1px solid var(--line,rgba(0,0,0,.12));padding-top:8px;margin-top:4px;font-size:16px}
+.kv.total b{color:var(--brand)}
