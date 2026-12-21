@@ -359,7 +359,7 @@ function openMore(){
       item('sparkle','สถานะออเดอร์ (AI)','AI อ่านแชทแล้วบอกว่าร้านยังค้างอะไรลูกค้า','watch'),
       item('tag','สินค้าและราคา','ขนาด ราคา ส่วนลด ค่าจัดส่ง','catalog'),
       item('image','คลังผลงาน','รูปผลงานและตารางราคา','portfolio'),
-      item('gear','ตั้งค่า','โควต้า LINE แจ้งเตือน บัญชี','settings')));
+      item('gear','ตั้งค่า','โควต้า LINE แชทบอท แจ้งเตือน บัญชี','settings')));
 }
 const PLACEHOLDER={settings:['ตั้งค่า','โปรไฟล์ เปลี่ยนรหัสผ่าน และตั้งค่าร้าน']};
 function openPlaceholder(k){
@@ -1740,7 +1740,8 @@ function openSettings(){
       bot.replaceChildren(h('b',null,'แชทบอท'),h('div',{class:'kv'},h('span',null,'โหมด'),h('b',null,BOT_MODES[b.mode]||b.mode)),
         h('label',{class:'chk'},sw,' ให้บอทตอบเรื่องสินค้า ขนาด ราคา ระหว่างที่แอดมินเข้าเวรด้วย'),
         h('div',{class:'meta'},['test','on'].includes(b.mode)?'แอดมินทุกคนเปิดปิดได้ • ปิดอยู่: เมื่อมีแอดมินเข้าเวร บอทไม่ส่งเอง แค่เสนอคำตอบในแอป Mac'
-          :'ตอนนี้บอทไม่ส่งถึงลูกค้าเอง สวิตช์นี้มีผลเมื่อเจ้าของร้านเปิดบอทในแอป Mac'));
+          :'ตอนนี้บอทไม่ส่งถึงลูกค้าเอง สวิตช์นี้มีผลเมื่อเจ้าของร้านเปิดบอท (โหมดทดสอบหรือเปิดทุกแชท)'),
+        h('button',{type:'button',class:'sumbtn',onclick:()=>openBotSettings(loadBot)},'⚙︎ ตั้งค่าแชทบอท ต้นทุน และข้อความที่บอทตอบ ›'));
     }catch(e){bot.replaceChildren(h('b',null,'แชทบอท'),h('div',{class:'note err'},e.message),h('button',{type:'button',class:'linkbtn',onclick:loadBot},'ลองใหม่'))}
   };
   const s=S.session;
@@ -1749,7 +1750,7 @@ function openSettings(){
       h('div',{class:'ocard'},h('b',null,'แจ้งเตือน'),h('button',{type:'button',class:'sumbtn',onclick:openPushSheet},'🔔 ตั้งค่าแจ้งเตือนบนเครื่องนี้')),
       h('div',{class:'ocard'},h('b',null,'บัญชี'),h('div',{class:'kv'},h('span',null,'ชื่อ'),h('b',null,s.name||s.id)),h('div',{class:'kv'},h('span',null,'เวอร์ชันแอป'),h('b',null,'v'+RUNNING)),
         h('button',{type:'button',class:'menuitem danger',onclick:()=>{if(confirm('ออกจากระบบ?'))logout(false)}},'ออกจากระบบ')),
-      h('div',{class:'meta'},'โปรไฟล์ รหัสผ่าน ข้อมูลร้าน และการตั้งค่าแชทบอทอื่นๆ ยังตั้งค่าในแอป Mac')));
+      h('div',{class:'meta'},'โปรไฟล์ รหัสผ่าน และข้อมูลร้าน ยังตั้งค่าในแอป Mac')));
   loadQuota();loadBot();
 }
 
@@ -2855,6 +2856,365 @@ async function openAITool(){
   drawInputs();drawResults();
   while(aiPending.length)await addInput(aiPending.shift());
   try{st.presets=await rpc('inbox_ai_image_presets',{})||[];drawChips()}catch(e){}
+}
+
+// ---- chatbot (ตั้งค่า › แชทบอท): the Mac ChatbotSettings, ShadowAnswersView and LearnedAnswersView on the phone.
+// GET/POST /v1/bot (owner saves settings, checked again in SQL), /v1/bot/shift (any admin), /v1/bot/rate and
+// /v1/bot/teach (any admin), inbox_bot_shadow_list, /v1/bot/learned, /v1/bot/learn-block, /v1/bot/learn (owner).
+const BOT_MODE_LIST=[['off','ปิด'],['shadow','โหมดเงา (ไม่ส่ง)'],['test','ทดสอบในแชทที่เลือก'],['on','เปิดทุกแชท']];
+const botModeName=m=>(BOT_MODE_LIST.find(x=>x[0]===m)||[0,m])[1];
+const botTopic=t=>t==='product'?'สินค้า ขนาด ราคา':t==='other'?'อื่นๆ':t;
+const aiBaht=v=>!v?'฿0':'฿'+Number(v).toFixed(v<0.1?4:2);
+const aiUSD=v=>!v?'$0':'$'+Number(v).toFixed(v<0.01?6:4);
+const BOT_ON_WARN='บอทจะส่งคำตอบเรื่องสินค้า ขนาด และราคา หาลูกค้าจริงทันทีโดยไม่มีคนตรวจ เมื่อไม่มีแอดมินเข้าเวร (หรือระหว่างเวรถ้าเปิดไว้) แนะนำให้ทดสอบในแชทของคุณเองก่อน';
+function botState(s){
+  const sends=['test','on'].includes(s.mode),working=sends&&(s.admins_on_duty===0||s.answer_on_shift===true);
+  const text=s.mode==='off'?'ปิดอยู่':!sends?'เสนอคำตอบให้แอดมินเท่านั้น ไม่ส่งลูกค้า':
+    working?(s.mode==='test'?'กำลังตอบเอง (เฉพาะ '+(s.test_chats||[]).length+' แชทที่เลือก)':'กำลังตอบเองทุกแชท')+(s.admins_on_duty>0?' • ระหว่างเวร':''):
+    'ไม่ส่งเองตอนนี้ • มีแอดมินเข้าเวร '+s.admins_on_duty+' คน (ยังเสนอคำตอบ)';
+  return {text,color:working?'var(--ok)':s.mode==='off'?'var(--muted)':'var(--warn)'};
+}
+function botDraft(s){
+  const prices={};(s.models||[]).forEach(m=>{prices[m.id]={input:m.input,cached:m.cached,output:m.output}});
+  return {mode:s.mode,test_chats:(s.test_chats||[]).slice(),per_chat_daily:s.per_chat_daily??30,daily_limit:s.daily_limit??300,
+    delay_seconds:s.delay_seconds??8,read_images:s.read_images??true,footer:s.footer||'',notes:s.notes||'',model:s.model||'gpt-6-luna',
+    usd_thb:s.usd_thb??33,reasoning:s.reasoning||'low',history_messages:s.history_messages??20,image_hours:s.image_hours??2,
+    learn_from_ratings:s.learn_from_ratings??true,learn_from_admins:s.learn_from_admins??false,fallback_text:s.fallback_text||'',
+    fallback_hours:s.fallback_hours??24,quiet_minutes:s.quiet_minutes??30,draft_model:s.draft_model||'gpt-6-luna',prices};
+}
+// A typical text reply: about 3,000 tokens in (half of them cached) and 400 out.
+const botEstimate=(p,rate)=>p?(1500*p.input+1500*p.cached+400*p.output)/1e6*rate:0;
+function botSummary(s){
+  const n=[(s.recent||[]).length+' รายการล่าสุด'],r=s.ratings;
+  if(r&&r.good+r.bad>0)n.push('👍 '+r.good+'  👎 '+r.bad+' ใน 90 วัน');
+  if(s.taught>0)n.push('สอนแล้ว '+s.taught+' ข้อ');
+  return n.join(' · ');
+}
+const BOT_STATE_TH={sent:'ตอบแล้ว',skipped:'ไม่ตอบ',suggested:'เสนอแอดมิน',thinking:'กำลังตอบ',sending:'กำลังตอบ',uncertain:'ไม่แน่ใจว่าส่งถึง'};
+const BOT_STATE_C={sent:'var(--ok)',suggested:'#1565c0',skipped:'var(--muted)',thinking:'var(--muted)',sending:'var(--muted)'};
+function botBubble(who,text,tint){return h('div',{class:'bbub'+(tint?' tint':'')},h('small',null,who),h('div',null,text))}
+
+async function openBotSettings(onClosed){
+  const owner=S.session.role==='owner';
+  const st={s:null,saved:null,d:null,busy:false,error:'',open:new Set(),acting:new Set(),timer:null};
+  const layer=h('div',{class:'overlay viewer filelayer'});
+  const close=()=>{clearInterval(st.timer);layer.remove();onClosed&&onClosed()};
+  const head=h('div',{class:'ocard'}),form=h('div',{class:'botform'}),cost=h('div'),actBox=h('div',{class:'ocard'});
+  const body=h('div',{class:'ordersbody full aibody'},head,form,cost,actBox);
+  const bar=h('div',{class:'botbar'});
+  layer.append(h('div',{class:'pickhead'},h('b',null,'แชทบอท AI'),closeBtn(close,true)),body,bar);
+  document.body.append(layer);
+  const dirty=()=>!!st.d&&JSON.stringify(st.d)!==JSON.stringify(st.saved);
+  const invalid=()=>{const d=st.d;
+    if(d.mode==='test'&&!d.test_chats.length)return 'เลือกแชททดสอบอย่างน้อย 1 แชท';
+    if(d.footer.length>200)return 'ข้อความท้ายยาวเกิน 200 ตัวอักษร';
+    if(d.notes.length>3000)return 'ข้อมูลร้านยาวเกิน 3000 ตัวอักษร';
+    if(d.fallback_text.length>500)return 'ข้อความแทนการเงียบยาวเกิน 500 ตัวอักษร';
+    const okp=Object.values(d.prices).every(p=>[p.input,p.cached,p.output].every(v=>Number.isFinite(v)&&v>=0&&v<=1000));
+    if(!okp||!(d.usd_thb>=1&&d.usd_thb<=1000))return 'ราคาต้องอยู่ระหว่าง 0–1000 และอัตราแลกเปลี่ยน 1–1000';
+    return ''};
+  function drawBar(){
+    if(!owner||!dirty()){bar.replaceChildren();bar.style.display='none';return}
+    bar.style.display='';const why=invalid();
+    bar.replaceChildren(h('div',{class:'botbarmsg'+(st.error||why?' err':'')},st.error||why||'ยังไม่บันทึก'),
+      h('button',{type:'button',class:'linkbtn',disabled:st.busy,onclick:()=>{st.d=JSON.parse(JSON.stringify(st.saved));st.error='';drawForm();drawBar()}},'คืนค่า'),
+      h('button',{type:'button',class:'primary small',disabled:st.busy||!!why,onclick:save},st.busy?'กำลังบันทึก…':'บันทึก'));
+  }
+  const changed=()=>{st.error='';drawBar()};
+  // Form controls: each writes into the draft and only redraws the save bar, so typing keeps its place.
+  const num=(k,min,max,unit)=>{const i=h('input',{type:'number',inputmode:'numeric',min:String(min),max:String(max),value:String(st.d[k]),class:'qtyin',disabled:!owner,
+    onchange:()=>{let v=Math.round(Number(i.value));if(!Number.isFinite(v))v=st.saved[k];v=Math.min(max,Math.max(min,v));i.value=String(v);st.d[k]=v;changed()}});
+    return h('div',{class:'botnum'},i,h('span',null,unit))};
+  const row=(label,ctl)=>h('div',{class:'botrow'},h('span',null,label),ctl);
+  const sel=(k,opts,onPick)=>{const s=h('select',{disabled:!owner,onchange:()=>{st.d[k]=s.value;changed();onPick&&onPick()}},
+    ...opts.map(([v,l])=>h('option',{value:v,selected:st.d[k]===v},l)));return s};
+  const sw=(k,title,desc)=>{const c=h('input',{type:'checkbox',checked:!!st.d[k],disabled:!owner,onchange:()=>{st.d[k]=c.checked;changed();onSw&&onSw()}});let onSw=null;
+    const el=h('label',{class:'chk botsw'},c,h('span',null,h('b',null,title),desc?h('small',null,desc):null));el.onSw=f=>{onSw=f};return el};
+  const area=(k,max,rows,ph)=>{const cnt=h('small',{class:'meta'});const t=h('textarea',{rows,maxlength:String(max+200),placeholder:ph||'',disabled:!owner,
+    oninput:()=>{st.d[k]=t.value;upd();changed()}});t.value=st.d[k];
+    const upd=()=>{cnt.textContent=t.value.length+'/'+max;cnt.classList.toggle('over',t.value.length>max)};upd();return {t,cnt,upd}};
+  const hint=t=>h('div',{class:'meta'},t);
+  const card=(title,...kids)=>h('div',{class:'ocard'},h('b',null,title),...kids.filter(Boolean));
+  function drawHead(){
+    const s=st.s,b=botState(s);
+    head.replaceChildren(...[h('div',{class:'botstate'},h('i',{style:'background:'+b.color}),h('span',null,'สถานะ: '+b.text)),
+      h('div',{class:'kv'},h('span',null,'โหมด'),h('b',null,botModeName(s.mode))),
+      h('div',{class:'kv'},h('span',null,'ตอบไปแล้ว'),h('b',null,s.sent_today+' ข้อความใน 24 ชม.')),
+      hint('เสนอคำตอบให้แอดมินทุกข้อความ และตอบเรื่องสินค้าเองเมื่อไม่มีแอดมินเข้าเวร • บอทตอบข้อความตัวอักษรและรูปภาพ ใช้ข้อมูลร้านและราคาจากตารางสินค้า ถ้าตอบไม่ได้หรือต้องให้แอดมินประเมินจะไม่ตอบ'),
+      owner?null:h('div',{class:'meta warn'},'เฉพาะเจ้าของร้านเปลี่ยนการตั้งค่าแชทบอทได้ (การตอบระหว่างเวรเปลี่ยนได้ทุกคน)')].filter(Boolean));
+  }
+  function drawForm(){
+    const s=st.s,d=st.d;
+    // การทำงาน
+    const tests=h('div');
+    const drawTests=()=>{if(d.mode!=='test'){tests.replaceChildren();return}
+      const name=id=>{const c=conv(id);return c?(c.customer||'ลูกค้า'):'แชทที่ไม่อยู่ในรายการ'};
+      tests.replaceChildren(h('div',{class:'botrow col'},h('span',null,'แชททดสอบ'),
+        h('div',{class:'aichips wrap'},...d.test_chats.map(id=>h('span',{class:'fchip on'},name(id),owner?h('button',{type:'button',class:'chipx','aria-label':'เอาแชทนี้ออก',onclick:()=>{d.test_chats=d.test_chats.filter(x=>x!==id);drawTests();changed()}},'×'):null)),
+          owner?h('button',{type:'button',class:'fchip',onclick:()=>pickTestChats(d,()=>{drawTests();changed()})},d.test_chats.length?'เพิ่ม/เอาออก…':'เลือกแชท…'):null)),
+        hint('บอทจะตอบเฉพาะแชทที่เลือก (ไม่เกิน 20 แชท) เช่น แชท LINE ของคุณและทีมงาน'))};
+    const shift=h('input',{type:'checkbox',checked:s.answer_on_shift===true,disabled:typeof s.answer_on_shift!=='boolean',onchange:async()=>{
+      const on=shift.checked;shift.disabled=true;
+      try{apply(await api('/v1/bot/shift',{on}),true);toast(on?'บอทตอบเรื่องสินค้าระหว่างเวรแล้ว':'บอทหยุดตอบระหว่างเวรแล้ว')}
+      catch(e){shift.checked=!on;toast('เปลี่ยนการตอบระหว่างเวรไม่สำเร็จ: '+e.message)}
+      shift.disabled=false}});
+    // โมเดล
+    const models=s.models||[],keys=s.keys||{};
+    const mlabel=m=>m.name+' — '+m.note+(keys[m.provider||'openai']===false?' (ยังไม่ได้ใส่ API key)':'');
+    const modelBox=h('div');
+    const drawModel=()=>{
+      const picked=models.find(m=>m.id===d.model),p=d.prices[d.model];
+      const warns=[...new Set([d.model,d.draft_model])].sort().map(id=>models.find(m=>m.id===id)).filter(m=>m&&keys[m.provider||'openai']===false)
+        .map(m=>h('div',{class:'meta warn'},'⚠︎ ยังไม่ได้ใส่ API key ของ '+(m.provider==='deepseek'?'DeepSeek':'OpenAI')+' ที่เซิร์ฟเวอร์ '+m.name+' จะยังไม่ทำงาน'));
+      const price=f=>{const i=h('input',{type:'number',inputmode:'decimal',step:'any',min:'0',max:'1000',value:p?String(p[f]):'',class:'qtyin wide',disabled:!owner||!p,
+        oninput:()=>{if(!p)return;p[f]=i.value===''?NaN:Number(i.value);est();changed()}});return h('div',{class:'botnum'},i,h('span',null,'USD / 1 ล้านโทเคน'))};
+      const estEl=h('div',{class:'meta'}),def=h('div');
+      const est=()=>{estEl.textContent='ประมาณ '+aiBaht(botEstimate(d.prices[d.model],d.usd_thb))+' ต่อข้อความ (ข้อความทั่วไป ไม่มีรูป)';
+        const custom=picked&&p&&(p.input!==picked.default_input||p.cached!==picked.default_cached||p.output!==picked.default_output);
+        def.replaceChildren(...(custom&&owner?[h('button',{type:'button',class:'linkbtn',onclick:()=>{d.prices[picked.id]={input:picked.default_input,cached:picked.default_cached,output:picked.default_output};drawModel();changed()}},'ใช้ราคาที่ประกาศ')]:[]))};
+      const rate=h('input',{type:'number',inputmode:'decimal',step:'any',min:'1',max:'1000',value:String(d.usd_thb),class:'qtyin wide',disabled:!owner,
+        oninput:()=>{d.usd_thb=rate.value===''?NaN:Number(rate.value);est();changed()}});
+      modelBox.replaceChildren(...[...warns,
+        picked&&picked.vision===false&&d.read_images?hint(picked.name+' อ่านรูปไม่ได้ บอทจะไม่ตอบเมื่อลูกค้าส่งรูปมาเป็นข้อความล่าสุด'):null,
+        hint('ราคาด้านล่างเป็นของโมเดลแชทบอท'),
+        row('ข้อความที่ส่งให้ AI',price('input')),row('ข้อความซ้ำที่ AI จำไว้',price('cached')),row('คำตอบของ AI',price('output')),
+        estEl,def,row('อัตราแลกเปลี่ยน',h('div',{class:'botnum'},rate,h('span',null,'บาท / 1 USD'))),
+        hint('ราคาเริ่มต้นเป็นราคาที่ OpenAI และ DeepSeek ประกาศ (DeepSeek ใช้ราคาช่วงเร่งด่วน นอกช่วงนั้นจ่ายจริงครึ่งเดียว) แก้ได้เมื่อราคาหรือค่าเงินเปลี่ยน • ต้นทุนคิดตามโมเดลที่ใช้ตอบจริง และต้นทุนที่บันทึกไปแล้วไม่เปลี่ยนตาม')].filter(Boolean));
+      est()};
+    const fb=area('fallback_text',500,3,'ไม่ส่งอะไร (เว้นว่าง)');
+    const sample=h('button',{type:'button',class:'linkbtn',onclick:()=>{fb.t.value=d.fallback_text='ขอบคุณที่ทักมาค่ะ 🙏 เรื่องนี้ขอให้แอดมินตรวจสอบก่อนนะคะ แอดมินจะรีบตอบกลับเมื่อเข้าเวรค่ะ';fb.upd();sampleShow();changed()}},'ใช้ข้อความตัวอย่าง');
+    const sampleShow=()=>{sample.style.display=owner&&!d.fallback_text?'':'none'};fb.t.addEventListener('input',sampleShow);sampleShow();
+    const foot=area('footer',200,1,'ไม่ใส่ข้อความท้าย'),notes=area('notes',3000,6);
+    const readSw=sw('read_images','อ่านรูปของลูกค้า','เทียบกับรูปผลงานของร้านเพื่อบอกประเภทสินค้า');readSw.onSw(drawModel);
+    form.replaceChildren(
+      card('การทำงาน',row('โหมด',sel('mode',BOT_MODE_LIST.map(([v,l])=>[v,v==='shadow'?'เงา (ไม่ส่ง)':l]),()=>{drawTests()})),
+        hint('ทุกโหมดยกเว้นปิด บอทคิดคำตอบให้ทุกข้อความของลูกค้าแล้วเสนอไว้ข้างช่องพิมพ์ (เสียค่า AI ทุกครั้ง) • โหมดเงาไม่ส่งถึงลูกค้าเลย • ทดสอบและเปิดทุกแชทส่งเองเฉพาะเรื่องที่ตั้งไว้ด้านล่าง'),
+        h('div',{class:'kv'},h('span',null,'เรื่องที่บอทส่งเองได้'),h('b',null,'สินค้า ขนาด ราคา')),
+        hint('รวมการถามกลับว่าลูกค้าต้องการแบบหรือขนาดไหน • เรื่องอื่น เช่น ค่าส่ง ระยะเวลาผลิต การชำระเงิน บอทเก็บเป็นคำตอบที่เสนอให้แอดมิน ไม่ส่งเอง'),
+        tests,
+        h('label',{class:'chk botsw'},shift,h('span',null,h('b',null,'ให้บอทตอบเรื่องสินค้าเองระหว่างที่แอดมินเข้าเวรด้วย'),h('small',null,'แอดมินทุกคนเปิดปิดได้ (บันทึกทันที) • ปิดอยู่: เมื่อมีแอดมินเข้าเวร บอทไม่ส่งเอง แค่เสนอคำตอบข้างช่องพิมพ์')))),
+      card('จำนวนข้อความ',row('ตอบสูงสุดต่อแชท',num('per_chat_daily',1,200,'ข้อความ / 24 ชม.')),row('รับตอบเองสูงสุดทั้งร้าน',num('daily_limit',1,2000,'ครั้ง / 24 ชม.')),
+        hint('ครบจำนวนแล้วบอทจะหยุดส่งเองในแชทนั้น (หรือทั้งร้าน) จนครบ 24 ชั่วโมง แต่ยังเสนอคำตอบให้แอดมิน • นับเฉพาะครั้งที่บอทอาจส่งเอง ไม่นับคำตอบที่เสนอแอดมินอย่างเดียว')),
+      card('การตอบ',row('รอลูกค้าพิมพ์จบ',num('delay_seconds',3,60,'วินาที ก่อนตอบ')),readSw),
+      card('ความฉลาดของบอท',row('ระดับการคิด',sel('reasoning',[['low','ต่ำ — ตอบเร็ว ถูกที่สุด'],['medium','กลาง — คิดละเอียดขึ้น'],['high','สูง — ช้าและแพงที่สุด']])),
+        row('ดูรูปลูกค้าย้อนหลัง',num('image_hours',1,72,'ชั่วโมง (สูงสุด 3 รูป)')),
+        sw('learn_from_ratings','เรียนรู้จากคะแนนที่แอดมินให้','👍/👎 ล่าสุด 90 วัน อย่างละไม่เกิน 5 ข้อ'),
+        sw('learn_from_admins','เรียนรู้จากคำตอบของแอดมินที่ผ่านเกณฑ์','คัดอัตโนมัติ ไม่ต้องอนุมัติทีละข้อ ดูหรือเอาออกได้ที่คลังคำตอบ'),
+        hint('คิดละเอียดขึ้นช่วยคำถามซับซ้อน แต่ตอบช้าลงและใช้โทเคนมากขึ้น • บอทอ่านแชททั้งหมดของลูกค้าพร้อมเวลาก่อนตอบทุกครั้ง • คะแนน 👎 พร้อมเหตุผลช่วยบอกบอทว่าไม่ควรตอบแบบไหน')),
+      card('เมื่อบอทตอบไม่ได้',h('label',{class:'fld'},h('span',null,'ข้อความที่ส่งแทนการเงียบ'),fb.t),h('div',{class:'botcount'},fb.cnt,sample),
+        row('ส่งซ้ำในแชทเดิมได้ทุก',num('fallback_hours',1,72,'ชั่วโมง')),
+        hint('เมื่อ AI ตอบไม่ได้หรือไม่ควรตอบ (เช่น งานเร่ง ขนาดพิเศษ) บอทจะส่งข้อความนี้แทนการเงียบ ส่งตามที่เขียนไว้โดยไม่ต่อข้อความท้าย • ส่งเฉพาะช่วงที่บอททำงาน และนับรวมในจำนวนข้อความต่อแชท')),
+      card('เมื่อแอดมินเพิ่งตอบ',row('บอทเงียบหลังแอดมินตอบ',num('quiet_minutes',0,1440,'นาที (0 = ไม่ใช้)')),
+        hint('ถ้าแอดมินตอบลูกค้าคนนี้ไว้ภายในเวลานี้ บอทจะไม่ตอบแทรก แม้ตอนนั้นไม่มีใครเข้าเวร (เช่น แอดมินตอบจากมือถือ) • นับเฉพาะข้อความที่ส่งผ่านแอป ข้อความที่ส่งจาก LINE OA โดยตรงไม่นับ')),
+      card('ข้อความท้ายคำตอบ',foot.t,h('div',{class:'botcount'},foot.cnt),hint('บอกลูกค้าว่าเป็นข้อความอัตโนมัติ เว้นว่างได้')),
+      card('ข้อมูลร้านเพิ่มเติมให้บอทใช้ตอบ',notes.t,h('div',{class:'botcount'},notes.cnt),hint('เช่น ที่ตั้งร้าน วิธีเดินทาง ช่องทางชำระเงิน คำถามที่พบบ่อย • ไม่ต้องใส่ราคา บอทใช้ราคาจากตารางสินค้าเท่านั้น')),
+      card('โมเดล AI และราคาสำหรับคิดต้นทุน',row('แชทบอท',sel('model',models.map(m=>[m.id,mlabel(m)]),drawModel)),
+        row('ร่างคำตอบ AI',sel('draft_model',models.map(m=>[m.id,mlabel(m)]),drawModel)),modelBox));
+    drawTests();drawModel();
+  }
+  function drawCost(){
+    const c=st.s.cost;if(!c){cost.replaceChildren();return}
+    const tile=(t,x)=>h('div',{class:'wtile',style:'--c:var(--brand)'},h('small',null,t),h('b',null,aiBaht(x.thb)),h('small',null,aiUSD(x.usd)+' • '+x.calls+' ครั้ง'));
+    cost.replaceChildren(card('ต้นทุน AI ของแชทบอท',hint('นับทุกครั้งที่เรียก AI รวมครั้งที่บอทไม่ตอบ'),
+      h('div',{class:'wtiles'},tile('24 ชั่วโมง',c.day),tile('30 วัน',c.month),tile('ทั้งหมด',c.all)),
+      hint('คิดจากจำนวนโทเคนที่ OpenAI แจ้งกลับมา × ราคาที่ตั้งไว้ ยอดจริงดูได้ที่หน้า Billing ของ OpenAI • ไม่รวมการร่างคำตอบให้แอดมิน')));
+  }
+  function drawActivity(){
+    const s=st.s,rows=s.recent||[];
+    actBox.replaceChildren(h('b',null,'ข้อความที่บอทตอบ'),hint(botSummary(s)),
+      h('div',{class:'botbtns'},h('button',{type:'button',class:'sumbtn small',onclick:()=>openShadowAnswers(close)},'👁 คำตอบโหมดเงาทั้งหมด'),
+        h('button',{type:'button',class:'sumbtn small',onclick:()=>openLearnedAnswers(owner,close)},'📚 คลังคำตอบที่บอทเรียนรู้')),
+      ...(rows.length?rows.map(actRow):[hint('ยังไม่มีข้อความที่บอทรับ')]));
+  }
+  function actRow(r){
+    const open=st.open.has(r.id),busy=st.acting.has(r.id),q=r.kind==='image'?'ส่งรูป':r.question;
+    const tag=(t,c)=>h('span',{class:'wtag',style:'--c:'+c},t);
+    const top=h('button',{type:'button',class:'bothead',onclick:()=>{open?st.open.delete(r.id):st.open.add(r.id);drawActivity()}},
+      h('span',{class:'chev'+(open?' on':'')},'›'),h('b',null,r.customer),h('span',{class:'q'},q));
+    const tags=h('div',{class:'bottags'},h('small',null,thaiTime(r.created)),r.cost_thb!=null?h('small',{class:'cost'},aiBaht(r.cost_thb)):null,
+      r.suggestion!=null?tag('สอนแล้ว','var(--ok)'):null,r.state==='sent'&&r.send_path==='push'?tag('ใช้โควตา LINE','var(--warn)'):null,
+      tag(r.fallback===true&&r.state==='sent'?'ส่งข้อความสำรอง':(BOT_STATE_TH[r.state]||'ส่งไม่สำเร็จ'),BOT_STATE_C[r.state]||'var(--danger)'));
+    const actions=['sent','skipped','suggested'].includes(r.state)?h('div',{class:'botacts'},...[
+      r.state==='sent'?h('small',{class:'meta'},'คำตอบนี้ดีไหม'):null,
+      r.state==='sent'?h('button',{type:'button',class:'thumb'+(r.rating===1?' on good':''),disabled:busy,'aria-label':'คำตอบดี',onclick:()=>rate(r,r.rating===1?null:1)},'👍'):null,
+      r.state==='sent'?h('button',{type:'button',class:'thumb'+(r.rating===-1?' on bad':''),disabled:busy,'aria-label':'คำตอบไม่ดี',onclick:()=>r.rating===-1?rate(r,null):badSheet(r)},'👎'):null,
+      h('button',{type:'button',class:'linkbtn',disabled:busy,onclick:()=>teachSheet(r)},r.suggestion==null?'🎓 สอนบอทว่าควรตอบอะไร':'🎓 แก้คำตอบที่สอน'),
+      busy?h('div',{class:'spin'}):null].filter(Boolean)):null;
+    const detail=open?h('div',{class:'botdetail'},...[
+      botBubble('ลูกค้า',r.kind==='image'?'[รูปภาพ]':r.question,false),
+      r.state==='sent'&&r.reply?botBubble('บอท',r.reply,true):null,
+      r.proposal?botBubble('บอทเสนอ (ไม่ได้ส่ง)',r.proposal,true):null,
+      r.admin_reply?botBubble('แอดมินตอบ',r.admin_reply,false):null,
+      r.topic?hint('🏷 เรื่อง: '+botTopic(r.topic)+(r.live===false?' • ไม่ส่งลูกค้า (เงา)':'')+(r.send_path==='push'?' • ส่งแบบ push (นับโควตา LINE)':r.send_path==='reply'?' • ส่งแบบ reply (ฟรี)':'')):null,
+      r.reason?hint('ⓘ '+r.reason):null,
+      r.suggestion!=null?h('div',{class:'bbub taught'},h('small',null,'คำตอบที่แอดมินสอน'),h('div',null,r.suggestion)):null,
+      r.rating===-1&&r.rating_note?h('div',{class:'meta',style:'color:var(--danger)'},'👎 แอดมินบอกว่า: '+r.rating_note):null,
+      r.cost_thb!=null&&r.cost_usd!=null?hint('ต้นทุน '+aiBaht(r.cost_thb)+' ('+aiUSD(r.cost_usd)+') • ส่งให้ AI '+(r.input_tokens||0).toLocaleString('en-US')+' โทเคน (จำไว้ '+(r.cached_tokens||0).toLocaleString('en-US')+') • AI ตอบ '+(r.output_tokens||0).toLocaleString('en-US')+' โทเคน'+(r.model?' • '+r.model:''))
+        :hint('ไม่มีข้อมูลต้นทุน (ก่อนเริ่มเก็บ หรือไม่ได้เรียก AI)')].filter(Boolean)):null;
+    return h('div',{class:'botact'},...[top,tags,actions,detail].filter(Boolean));
+  }
+  async function act(r,fn){
+    st.acting.add(r.id);drawActivity();
+    try{const fresh=await fn();apply(fresh&&fresh.recent?fresh:await apiGet('/v1/bot'),true)}
+    catch(e){toast(e.message)}
+    finally{st.acting.delete(r.id);drawActivity()}
+  }
+  const rate=(r,v,note,teach)=>act(r,async()=>{
+    let fresh=await api('/v1/bot/rate',{id:r.id,rating:v,note:(note||'').trim()});
+    if(teach!=null)fresh=await api('/v1/bot/teach',{id:r.id,answer:teach.trim()});
+    return fresh});
+  const teachNow=(r,answer)=>act(r,()=>api('/v1/bot/teach',{id:r.id,answer:answer.trim()}));
+  function answerBox(r){
+    const t=h('textarea',{rows:4,placeholder:'คำตอบที่บอทควรตอบ'});t.value=r.suggestion||'';
+    const cnt=h('div',{class:'meta'});const upd=()=>{cnt.textContent=t.value.length+'/1000 • บอทจะใช้คำตอบนี้เป็นตัวอย่างเมื่อมีคนถามเรื่องคล้ายกัน ไม่ต้องใส่ราคา บอทใช้ราคาจากตารางสินค้า';cnt.classList.toggle('over',t.value.length>1000)};
+    t.addEventListener('input',upd);upd();return {t,cnt}}
+  function badSheet(r){
+    const ov=h('div',{class:'overlay',style:'z-index:60'}),done=()=>ov.remove();
+    const note=h('textarea',{rows:2,placeholder:'เช่น ห้ามรับปากวันส่ง / ควรถามขนาดก่อน (ไม่ใส่ก็ได้)'}),nc=h('div',{class:'meta'});
+    const a=answerBox(r);
+    const ok=h('button',{type:'button',class:'primary',onclick:()=>{done();rate(r,-1,note.value,a.t.value!==(r.suggestion||'')?a.t.value:null)}},'บันทึก 👎');
+    const upd=()=>{nc.textContent=note.value.length+'/300';ok.disabled=note.value.length>300||a.t.value.length>1000};note.addEventListener('input',upd);a.t.addEventListener('input',upd);upd();
+    ov.append(h('div',{class:'sheet'},sheetHead('คำตอบนี้ไม่ดีเพราะอะไร',done),note,nc,h('b',null,'คำตอบที่ควรตอบ (ไม่ใส่ก็ได้)'),a.t,a.cnt,ok));
+    ov.onclick=e=>{if(e.target===ov)done()};document.body.append(ov);note.focus();
+  }
+  function teachSheet(r){
+    const ov=h('div',{class:'overlay',style:'z-index:60'}),done=()=>ov.remove();
+    const a=answerBox(r);
+    const ok=h('button',{type:'button',class:'primary',onclick:()=>{done();teachNow(r,a.t.value)}},'บันทึก');
+    const upd=()=>{ok.disabled=!a.t.value.trim()||a.t.value.length>1000};a.t.addEventListener('input',upd);upd();
+    ov.append(h('div',{class:'sheet'},...[sheetHead('บอทควรตอบคำถามนี้ว่าอะไร',done),h('div',{class:'meta'},r.kind==='image'?'[รูปภาพ]':r.question),a.t,a.cnt,ok,
+      r.suggestion!=null?h('button',{type:'button',class:'linkbtn danger',onclick:()=>{done();teachNow(r,'')}},'ลบคำตอบที่สอน'):null].filter(Boolean)));
+    ov.onclick=e=>{if(e.target===ov)done()};document.body.append(ov);a.t.focus();
+  }
+  // A fresh status keeps an unsaved draft, like the Mac app; it redraws the form only when nothing is being edited.
+  function apply(fresh,keepForm){
+    const was=dirty();st.s=fresh;st.saved=botDraft(fresh);
+    if(!was||!owner){st.d=botDraft(fresh);if(!(keepForm&&form.contains(document.activeElement)))drawForm()}
+    drawHead();drawCost();drawActivity();drawBar();
+  }
+  async function load(){
+    try{apply(await apiGet('/v1/bot'),true)}
+    catch(e){if(!st.s)head.replaceChildren(h('b',null,'แชทบอท AI'),h('div',{class:'note err'},'โหลดสถานะแชทบอทไม่สำเร็จ: '+e.message),h('button',{type:'button',class:'linkbtn',onclick:load},'ลองใหม่'))}
+  }
+  async function save(){
+    if(st.busy)return;
+    if(st.d.mode==='on'&&st.s.mode!=='on'&&!confirm('เปิดแชทบอทกับลูกค้าทุกคน?\n\n'+BOT_ON_WARN))return;
+    st.busy=true;st.error='';drawBar();
+    try{const fresh=await api('/v1/bot',{settings:st.d});st.busy=false;st.d=null;st.saved=null;apply(fresh);toast('บันทึกการตั้งค่าแชทบอทแล้ว')}
+    catch(e){st.busy=false;st.error=e.message;drawBar()}
+  }
+  head.replaceChildren(h('b',null,'แชทบอท AI'),h('div',{class:'empty small'},'กำลังโหลด…'));bar.style.display='none';
+  await load();
+  st.timer=setInterval(()=>{if(document.body.contains(layer)&&!document.hidden)load()},15000);
+}
+// Test mode chats: LINE chats only, at most 20, searchable.
+function pickTestChats(d,onDone){
+  const ov=h('div',{class:'overlay',style:'z-index:60'}),done=()=>{ov.remove();onDone()};
+  const chats=((S.state&&S.state.conversations)||[]).filter(c=>c.id.startsWith('line:')).sort((a,b)=>(a.customer||'').localeCompare(b.customer||'','th'));
+  const q=h('input',{type:'search',placeholder:'ค้นหาชื่อลูกค้า',oninput:()=>draw()}),list=h('div',{class:'botpick'}),cnt=h('small',{class:'meta'});
+  function draw(){
+    const s=q.value.trim().toLowerCase(),m=chats.filter(c=>!s||(c.customer||'').toLowerCase().includes(s));
+    cnt.textContent=d.test_chats.length+'/20';
+    list.replaceChildren(...(m.length?m.map(c=>{const on=d.test_chats.includes(c.id);
+      const cb=h('input',{type:'checkbox',checked:on,disabled:!on&&d.test_chats.length>=20,onchange:()=>{
+        if(cb.checked){if(d.test_chats.length<20)d.test_chats.push(c.id)}else d.test_chats=d.test_chats.filter(x=>x!==c.id);draw()}});
+      return h('label',{class:'chk'},cb,c.customer||'ลูกค้า')}):[h('div',{class:'meta'},'ไม่พบแชท')]));
+  }
+  ov.append(h('div',{class:'sheet tall'},sheetHead('เลือกแชททดสอบ',done),h('div',{class:'kv'},h('span',null,'เลือกได้ไม่เกิน 20 แชท'),cnt),q,list,
+    h('button',{type:'button',class:'primary',onclick:done},'เสร็จ')));
+  ov.onclick=e=>{if(e.target===ov)done()};document.body.append(ov);draw();
+}
+// Every answer the bot thought of without sending, beside the first thing an admin replied (inbox_bot_shadow_list).
+function openShadowAnswers(closeParent){
+  const st={rows:[],page:null,topic:'',busy:false,more:true,error:''};
+  const layer=h('div',{class:'overlay viewer filelayer',style:'z-index:55'}),close=()=>layer.remove();
+  const top=h('div',{class:'ocard'}),list=h('div',{class:'botlist'}),moreBox=h('div');
+  layer.append(h('div',{class:'pickhead'},h('b',null,'คำตอบโหมดเงา'),closeBtn(close,true)),h('div',{class:'ordersbody full aibody'},top,list,moreBox));
+  document.body.append(layer);
+  const sel=h('select',{onchange:()=>{st.topic=sel.value;load(true)}});
+  function draw(){
+    const p=st.page;
+    sel.replaceChildren(h('option',{value:''},'ทุกหมวด'),...((p&&p.topics)||[]).map(t=>h('option',{value:t.topic,selected:st.topic===t.topic},botTopic(t.topic)+' ('+t.count+')')));
+    top.replaceChildren(...[p?h('div',{class:'kv'},h('span',null,p.total+' รายการ'),h('b',null,'แอดมินตอบแล้ว '+p.answered)):null,sel,
+      h('div',{class:'meta'},'คำตอบที่บอทคิดไว้แต่ไม่ได้ส่งถึงลูกค้า เทียบกับข้อความแรกที่แอดมินตอบหลังจากนั้น'),
+      st.error?h('div',{class:'note err'},st.error):null].filter(Boolean));
+    list.replaceChildren(...(st.rows.length?st.rows.map(r=>h('div',{class:'ocard'},
+      h('div',{class:'bothead2'},h('b',null,r.customer),r.topic?h('span',{class:'wtag',style:'--c:'+(r.topic==='product'?'var(--ok)':'#1565c0')},botTopic(r.topic)):null,
+        h('small',{class:'meta'},(r.cost_thb!=null?aiBaht(r.cost_thb)+' • ':'')+thaiTime(r.created))),
+      botBubble('ลูกค้า',r.kind==='image'?'[รูปภาพ]':r.question,false),botBubble('บอทเสนอ',r.proposal,true),
+      h('div',{style:r.admin_reply==null?'opacity:.6':''},botBubble('แอดมินตอบ',r.admin_reply??'ยังไม่มีแอดมินตอบ',false)),
+      h('button',{type:'button',class:'linkbtn',onclick:()=>{close();closeParent&&closeParent();goWatchChat(r.conversation_id)}},'เปิดแชท ›')))
+      :[st.busy?h('div',{class:'spin'}):h('div',{class:'empty small'},'ยังไม่มีคำตอบโหมดเงา')]));
+    moreBox.replaceChildren(...(st.more&&st.rows.length?[h('button',{type:'button',class:'sumbtn small',disabled:st.busy,onclick:()=>load(false)},st.busy?'กำลังโหลด…':'โหลดเพิ่ม')]:[]));
+  }
+  async function load(reset){
+    st.busy=true;st.error='';if(reset)st.rows=[];draw();
+    try{
+      const b={p_limit:50};if(!reset&&st.rows.length)b.p_before=st.rows[st.rows.length-1].created;if(st.topic)b.p_topic=st.topic;
+      const p=await rpc('inbox_bot_shadow_list',b);
+      st.rows=reset?p.rows:st.rows.concat(p.rows);if(reset||!st.page)st.page=p;st.more=p.rows.length===50;
+    }catch(e){st.error=e.message||'โหลดไม่สำเร็จ กรุณาลองใหม่'}
+    st.busy=false;draw();
+  }
+  load(true);
+}
+// The answer bank: what the bot learned from admins without per-item approval; any admin takes one out (/v1/bot/learned).
+function openLearnedAnswers(owner,closeParent){
+  const st={page:null,busy:false,judging:false,error:'',note:'',open:new Set()};
+  const layer=h('div',{class:'overlay viewer filelayer',style:'z-index:55'}),close=()=>layer.remove();
+  const top=h('div',{class:'ocard'}),list=h('div',{class:'botlist'});
+  layer.append(h('div',{class:'pickhead'},h('b',null,'คลังคำตอบที่บอทเรียนรู้'),closeBtn(close,true)),h('div',{class:'ordersbody full aibody'},top,list));
+  document.body.append(layer);
+  const pct=(y,t)=>t>0?Math.round(y/t*100)+'%':'–';
+  const tag=(t,c)=>h('span',{class:'wtag',style:'--c:'+c},t);
+  function draw(){
+    const p=st.page;
+    const sum=p?h('div',{class:'bottags'},...[tag('ใช้ได้ '+p.learned+' ข้อ','var(--ok)'),tag('คัดออก '+p.rejected+' ข้อ','var(--muted)'),
+      p.waiting>0?tag('รอคัด '+p.waiting+' ข้อ','var(--warn)'):null,
+      p.agree.yes+p.agree.no>0?tag('บอทตอบตรงกับแอดมิน '+pct(p.agree.yes,p.agree.yes+p.agree.no)+' ('+p.agree.yes+'/'+(p.agree.yes+p.agree.no)+')','#1565c0'):null,
+      h('small',{class:'meta'},'ค่า AI คัด '+aiBaht(p.cost_thb))].filter(Boolean)):null;
+    const topics=p&&p.topics&&p.topics.length?h('div',{class:'bottopics'},h('small',{class:'meta'},'บอทตอบตรงกับแอดมินรายหมวด (นับเฉพาะข้อที่แอดมินตอบคำถามนั้นจริง • เกณฑ์ตอบเอง 95% จากอย่างน้อย 30 ข้อ)'),
+      ...p.topics.map(t=>{const n=t.yes+t.no,ok=n>=30&&t.yes/n>=0.95;
+        return h('div',{class:'bottopic'},h('span',null,botTopic(t.topic)),h('div',{class:'qbar'},h('div',{style:'width:'+(n?Math.round(t.yes/n*100):0)+'%'+(ok?';background:var(--ok)':'')})),
+          h('small',null,pct(t.yes,n)+' ('+t.yes+'/'+n+')'+(n<30?' • ยังต้องการอีก '+(30-n)+' ข้อ':'')))})):null;
+    top.replaceChildren(...[h('div',{class:'meta'},'ระบบคัดคำตอบแรกที่แอดมินตอบลูกค้าหลังบอทเสนอคำตอบ ต้องตอบตรงคำถาม ใช้กับลูกค้าคนอื่นได้ และไม่มีข้อมูลส่วนตัว แล้วให้บอทใช้เป็นแนวทาง (ไม่ใช้ราคาจากคำตอบ ราคามาจากตารางราคาเสมอ)'),
+      sum,topics,
+      p&&!p.enabled?h('div',{class:'meta warn'},'ⓘ ยังไม่ได้เปิดให้บอทใช้คลังนี้ เจ้าของร้านเปิดได้ที่ แชทบอท › ความฉลาดของบอท › "เรียนรู้จากคำตอบของแอดมินที่ผ่านเกณฑ์"'):null,
+      owner?h('button',{type:'button',class:'sumbtn small',disabled:st.judging||!p||p.waiting===0,onclick:judge},st.judging?'กำลังคัด…':'คัดคำตอบที่รออยู่ตอนนี้'):null,
+      st.note?h('div',{class:'meta'},st.note):null,st.error?h('div',{class:'note err'},st.error):null].filter(Boolean));
+    const rows=p?p.rows:[];
+    list.replaceChildren(...(rows.length?rows.map(r=>{const open=st.open.has(r.id);
+      return h('div',{class:'ocard'+(r.blocked?' dimmed':'')},
+        h('div',{class:'bothead2'},...[h('b',null,r.customer),r.topic?tag(botTopic(r.topic),r.topic==='product'?'var(--ok)':'#1565c0'):null,r.blocked?tag('เอาออกแล้ว','var(--danger)'):null,
+          h('small',{class:'meta'},thaiTime(r.learned_at))].filter(Boolean)),
+        h('div',{class:'botfade'},botBubble('ลูกค้าถาม',r.question,false),botBubble('บอทจะตอบแนวนี้',r.answer,true)),
+        h('button',{type:'button',class:'linkbtn',onclick:()=>{open?st.open.delete(r.id):st.open.add(r.id);draw()}},(open?'▾':'▸')+' ข้อความจริงในแชท'),
+        open?h('div',{class:'botdetail'},botBubble('ข้อความจริงของลูกค้า',r.original_question,false),botBubble('แอดมินตอบจริง',r.admin_reply,false)):null,
+        h('div',{class:'botacts'},h('button',{type:'button',class:'sumbtn small',disabled:st.busy,onclick:()=>block(r)},r.blocked?'ใช้อีกครั้ง':'เอาออก'),
+          h('button',{type:'button',class:'linkbtn',onclick:()=>{close();closeParent&&closeParent();goWatchChat(r.conversation_id)}},'เปิดแชท ›')))})
+      :[st.busy&&!p?h('div',{class:'spin'}):h('div',{class:'empty small'},'ยังไม่มีคำตอบที่ผ่านเกณฑ์')]));
+  }
+  async function load(){st.busy=true;st.error='';draw();
+    try{st.page=await apiGet('/v1/bot/learned')}catch(e){st.error=e.message||'โหลดไม่สำเร็จ กรุณาลองใหม่'}
+    st.busy=false;draw()}
+  async function block(r){st.busy=true;st.error='';draw();
+    try{await api('/v1/bot/learn-block',{id:r.id,blocked:!r.blocked})}catch(e){st.error=e.message||'บันทึกไม่สำเร็จ กรุณาลองใหม่'}
+    await load()}
+  // The owner judges waiting admin replies now (up to 20 AI calls), so this one waits longer than other requests.
+  async function judge(){
+    st.judging=true;st.error='';st.note='';draw();
+    try{
+      const before=st.page?st.page.learned:0;
+      const p=await authed(async()=>{
+        const r=await timedFetch(API+'/v1/bot/learn',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.session.token},body:'{}',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'},150000);
+        let d=null;try{d=JSON.parse(r.text)}catch(e){}
+        if(!r.ok)throw new ApiError(r.status,r.status===0?'AI ใช้เวลานานเกินไป ลองอีกครั้ง':(d&&(d.message||d.error))||('ผิดพลาด ('+r.status+')'));
+        return d});
+      st.note='คัดแล้ว ได้คำตอบใหม่ '+Math.max(p.learned-before,0)+' ข้อ'+(p.waiting>0?' • ยังรอ '+p.waiting+' ข้อ':'');
+    }catch(e){st.error=e.message||'คัดไม่สำเร็จ กรุณาลองใหม่'}
+    st.judging=false;await load();
+  }
+  load();
 }
 
 // ---- orders linked to this chat

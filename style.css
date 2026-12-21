@@ -465,3 +465,37 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 .aisend{background:var(--brand);color:var(--onbrand);border-color:var(--brand)}
 .aiadd:disabled,.aisend:disabled{opacity:.4}
 .linkbtn.danger,.menuitem.danger{color:#c62828}
+/* v60 chatbot settings, shadow answers, learned answers */
+.botform{display:flex;flex-direction:column;gap:10px}
+.botrow{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px}.botrow>span{color:var(--muted);flex:0 1 40%}
+.botrow select{flex:1;min-width:0;width:auto!important}.botrow.col{flex-direction:column;align-items:stretch}
+.botnum{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);flex:1;justify-content:flex-end}
+.botnum span{flex:0 1 auto;text-align:left}.ocard .botnum input.qtyin{width:68px;padding:6px 8px}.ocard .botnum input.qtyin.wide{width:96px}
+.botsw{align-items:flex-start;margin-top:4px}.botsw span{display:flex;flex-direction:column;gap:2px}.botsw b{font-weight:600;font-size:14px}.botsw small{font-size:12px;color:var(--muted)}
+.ocard .botsw input{margin-top:2px;flex-shrink:0}
+.botstate{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px}.botstate i{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.botbar{display:flex;align-items:center;gap:10px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
+.botbarmsg{flex:1;font-size:13px;color:var(--warn);font-weight:600}.botbarmsg.err{color:var(--danger)}
+.botcount{display:flex;justify-content:space-between;align-items:center}.meta.over{color:var(--danger)}
+.aichips.wrap{flex-wrap:wrap;overflow:visible}.fchip .chipx{border:0;background:transparent;color:inherit;font-size:16px;margin-left:4px;padding:0 2px}
+.botbtns{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
+.botact{border-top:1px solid var(--line);padding:8px 0;display:flex;flex-direction:column;gap:4px}
+.bothead{display:flex;align-items:baseline;gap:6px;border:0;background:transparent;color:var(--ink);padding:0;text-align:left;font-size:14px;min-width:0}
+.bothead b{flex-shrink:0;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bothead .q{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.bothead .chev{color:var(--muted);font-weight:700;transition:transform .15s;display:inline-block}.bothead .chev.on{transform:rotate(90deg)}
+.bottags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-left:14px}.bottags small{font-size:12px;color:var(--muted)}.bottags .cost{color:var(--accent);font-weight:600}
+.botacts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-left:14px}
+.thumb{border:1px solid var(--line);background:transparent;border-radius:999px;padding:3px 10px;font-size:15px;filter:grayscale(1);opacity:.7}
+.thumb.on{filter:none;opacity:1}.thumb.good{border-color:var(--ok)}.thumb.bad{border-color:var(--danger)}
+.botdetail{display:flex;flex-direction:column;gap:6px;padding-left:14px;margin-top:2px}
+.bbub{border-radius:10px;padding:7px 11px;background:color-mix(in srgb,var(--ink) 5%,transparent);font-size:14px;white-space:pre-wrap;word-break:break-word;user-select:text;-webkit-user-select:text}
+.bbub small{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:2px}
+.bbub.tint{background:var(--tint)}.bbub.tint small{color:var(--accent)}
+.bbub.taught{background:color-mix(in srgb,var(--ok) 12%,transparent)}.bbub.taught small{color:var(--ok)}
+.botlist{display:flex;flex-direction:column;gap:10px}.botlist .ocard{gap:6px}
+.bothead2{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.bothead2 b{font-size:14px}.bothead2 .meta{margin-left:auto}
+.botfade{display:flex;flex-direction:column;gap:6px}.ocard.dimmed .botfade{opacity:.5}
+.bottopics{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.bottopic{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;align-items:center;font-size:13px}.bottopic small{grid-column:1/-1;color:var(--muted);font-size:12px}
+.botpick{display:flex;flex-direction:column;gap:2px;max-height:45vh;overflow:auto}.botpick .chk{padding:9px 4px;border-bottom:1px solid var(--line)}
