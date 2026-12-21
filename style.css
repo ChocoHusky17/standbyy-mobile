@@ -533,3 +533,16 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 .custorder{padding:10px 0;min-height:0}.ocard .custorder:last-child{border-bottom:0}
 .dupe{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .primary.danger{background:var(--danger)}
+/* v63 product manager */
+.pmhead{display:flex;gap:10px;align-items:center}
+.pmcard{gap:6px}.pmcard.off{opacity:.75}
+.pmrow{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid var(--line)}.pmrow.top{border-top:0;padding-top:0}.pmrow.off .pmmain{opacity:.6}
+.pmmain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.pmmain small{font-size:12px;color:var(--muted)}
+.pmname{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px}.pmname b{font-size:16px}
+.pmprice{color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+.pmarrows{display:flex;flex-direction:column;gap:2px}.pmarrows button{border:0;background:transparent;color:var(--muted);font-size:11px;padding:2px 4px;line-height:1}.pmarrows button:disabled{opacity:.25}
+.pmic{border:1px solid var(--line);background:transparent;border-radius:8px;min-width:34px;height:34px;font-size:15px;color:var(--ink)}.pmic.danger{color:var(--danger)}.pmic:disabled{opacity:.4}
+.pmswitch{display:flex;align-items:center}.pmswitch input{width:20px;height:20px;accent-color:var(--brand)}
+.pmsec{font-size:12px;font-weight:700;color:var(--muted);margin-top:6px}
+.pmadd{align-self:flex-start;padding:4px 0}
+.pmpair{display:grid;grid-template-columns:1fr 1fr;gap:8px}

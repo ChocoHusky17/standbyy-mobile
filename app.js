@@ -1250,7 +1250,8 @@ async function askAI(){
 async function openCatalog(){
   S.ph='catalog';
   const body=h('div',{class:'ordersbody full'},h('div',{class:'empty'},'กำลังโหลด…'));
-  root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'สินค้าและราคา')),menuTabs('catalog'),body);
+  root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'สินค้าและราคา'),
+    S.session.role==='owner'?h('button',{type:'button',class:'barbtn',onclick:()=>openProductManager(()=>{if(S.ph==='catalog')openCatalog()})},'จัดการสินค้า'):null),menuTabs('catalog'),body);
   try{
     const c=await rpc('inbox_catalog',{});
     if(S.ph!=='catalog')return;
@@ -3501,6 +3502,116 @@ function openCustomerDuplicates(changed){
     try{const r=await rpc('inbox_merge_customers',{p_from:from.id,p_into:into.id});toast('รวมลูกค้าแล้ว — ย้าย '+r.moved+' ออเดอร์');changed&&changed()}
     catch(e){toast(e.message)}
     busy=false;await load();
+  }
+  draw();load();
+}
+
+// ---- จัดการสินค้า (owner, migration 064): the Mac ProductManagerView on the phone. Products, sizes and quantity
+// discounts: add, edit, show or hide, reorder, remove (a product or size used by orders is hidden instead).
+const numIn=s=>{const v=String(s).replace(/,/g,'').trim();return v===''?null:Number(v)};
+const plainNum=v=>v==null?'':String(Math.round(v*100)/100);
+const ruleLabel=r=>r.type==='unit_price_tier'?r.min_qty+' ชิ้นขึ้นไป → '+shopMoney(r.unit_price||0)+' บาท/ชิ้น':r.min_qty+' ชิ้นขึ้นไป −'+plainNum(r.percent||0)+'%';
+function openProductManager(onClose){
+  const st={types:null,rates:null,error:'',busy:false};
+  const layer=h('div',{class:'overlay viewer filelayer'}),close=()=>{layer.remove();onClose&&onClose()};
+  const body=h('div',{class:'ordersbody full aibody'});
+  layer.append(h('div',{class:'pickhead'},h('b',null,'จัดการสินค้า'),closeBtn(close,true)),body);document.body.append(layer);
+  const rateText=t=>{const rs=st.rates;if(!rs||!rs.length)return null;const r=rs.find(x=>x.id===t.custom_size_rate_id)||rs[0];return 'ขนาดพิเศษ: '+r.name+' × '+r.rate};
+  const tag=(t,c)=>h('span',{class:'wtag',style:'--c:'+c},t);
+  const toggle=(on,label,fn)=>{const c=h('input',{type:'checkbox',checked:on,disabled:st.busy,'aria-label':label,onchange:()=>fn(c.checked)});return h('label',{class:'pmswitch'},c)};
+  const arrows=(i,n,move)=>h('div',{class:'pmarrows'},h('button',{type:'button','aria-label':'เลื่อนขึ้น',disabled:st.busy||i===0,onclick:()=>move(-1)},'▲'),h('button',{type:'button','aria-label':'เลื่อนลง',disabled:st.busy||i===n-1,onclick:()=>move(1)},'▼'));
+  const ic=(label,txt,fn,danger)=>h('button',{type:'button',class:'pmic'+(danger?' danger':''),'aria-label':label,disabled:st.busy,onclick:fn},txt);
+  function draw(){
+    const head=h('div',{class:'pmhead'},h('div',{class:'meta',style:'display:block;flex:1'},'แก้ราคาที่นี่ไม่ย้อนไปแก้ออเดอร์เก่า • ลบของที่มีออเดอร์ใช้อยู่ จะเป็นการซ่อนแทน'),
+      h('button',{type:'button',class:'sumbtn small go',disabled:st.busy,onclick:()=>editSheet('type',null,null)},'+ เพิ่มสินค้า'));
+    if(!st.types){body.replaceChildren(head,st.error?h('div',{class:'note err'},st.error):h('div',{class:'spin'}));return}
+    const ids=st.types.map(t=>t.id);
+    body.replaceChildren(head,...(st.error?[h('div',{class:'note err'},st.error)]:[]),...st.types.map((t,ti)=>h('div',{class:'ocard pmcard'+(t.is_active?'':' off')},
+      h('div',{class:'pmrow top'},arrows(ti,st.types.length,d=>reorder('type',ids,ti,d)),
+        h('div',{class:'pmmain'},h('div',{class:'pmname'},h('b',null,t.name),t.is_active?null:tag('ซ่อนอยู่','var(--muted)'),t.design_included==null?tag('ยังไม่กำหนดค่าออกแบบ','var(--warn)'):null),
+          h('small',null,[t.code,t.spec,t.design_included===true?'รวมค่าออกแบบ':t.design_included===false?'ไม่รวมค่าออกแบบ':null,rateText(t)].filter(Boolean).join(' • '))),
+        toggle(t.is_active,'แสดงสินค้า '+t.name,v=>setActive('type',t.id,v)),ic('แก้ไขสินค้า','✎',()=>editSheet('type',t,t)),ic('ลบสินค้า','🗑',()=>remove('type',t),true)),
+      h('small',{class:'pmsec'},'ขนาดและราคา'),
+      ...t.sizes.map((z,zi)=>h('div',{class:'pmrow'+(z.is_active?'':' off')},arrows(zi,t.sizes.length,d=>reorder('size',t.sizes.map(x=>x.id),zi,d)),
+        h('div',{class:'pmmain'},h('div',{class:'pmname'},h('span',null,z.label),z.is_active?null:tag('ซ่อน','var(--muted)')),
+          h('small',null,[z.w_cm!=null&&z.h_cm!=null?plainNum(z.w_cm)+'×'+plainNum(z.h_cm)+' ซม.':null,z.used>0?'ใช้ใน '+z.used+' รายการ':null].filter(Boolean).join(' • '))),
+        h('b',{class:'pmprice'},shopMoney(z.price)+' ฿'),toggle(z.is_active,'แสดงขนาด '+z.label,v=>setActive('size',z.id,v)),ic('แก้ไขขนาด','✎',()=>editSheet('size',t,z)),ic('ลบขนาด','🗑',()=>remove('size',z),true))),
+      h('button',{type:'button',class:'linkbtn pmadd',disabled:st.busy,onclick:()=>editSheet('size',t,null)},'+ เพิ่มขนาด'),
+      h('small',{class:'pmsec'},'ส่วนลดตามจำนวน (นับรวมทุกขนาดของสินค้านี้)'),
+      ...(t.rules.length?t.rules.map(r=>h('div',{class:'pmrow'+(r.is_active?'':' off')},h('div',{class:'pmmain'},h('div',{class:'pmname'},h('span',null,ruleLabel(r)),r.is_active?null:tag('ปิดอยู่','var(--muted)'))),
+        toggle(r.is_active,'ใช้ส่วนลด '+ruleLabel(r),v=>setActive('rule',r.id,v)),ic('แก้ไขส่วนลด','✎',()=>editSheet('rule',t,r)),ic('ลบส่วนลด','🗑',()=>remove('rule',r),true))):[h('small',{class:'meta'},'ยังไม่มีส่วนลด')]),
+      h('button',{type:'button',class:'linkbtn pmadd',disabled:st.busy,onclick:()=>editSheet('rule',t,null)},'+ เพิ่มส่วนลด'))));
+    if(!st.types.length)body.append(h('div',{class:'empty small'},'ยังไม่มีสินค้า กด + เพิ่มสินค้า'));
+  }
+  async function load(){
+    try{const [t,c]=await Promise.all([rpc('inbox_catalog_admin',{}),rpc('inbox_catalog',{}).catch(()=>null)]);st.types=t;if(c)st.rates=c.custom_size_rates||null;st.error=''}
+    catch(e){st.error=e.message}
+    draw();
+  }
+  async function run(fn){
+    st.busy=true;draw();
+    try{const msg=await fn();if(msg)toast(msg)}catch(e){toast(e.message)}
+    st.busy=false;await load();
+  }
+  const setActive=(kind,id,active)=>run(()=>rpc('inbox_set_catalog_active',{p_kind:kind,p_id:id,p_active:active}).then(()=>null));
+  const reorder=(kind,ids,i,d)=>{const a=ids.slice();[a[i],a[i+d]]=[a[i+d],a[i]];run(()=>rpc('inbox_reorder_catalog',{p_kind:kind,p_ids:a}).then(()=>null))};
+  function remove(kind,x){
+    const name=kind==='type'?'สินค้า “'+x.name+'”':kind==='size'?'ขนาด “'+x.label+'”':'ส่วนลด “'+ruleLabel(x)+'”';
+    if(!confirm('ลบ'+name+'?\n\nถ้ามีออเดอร์ใช้อยู่ จะซ่อนแทนการลบ ประวัติราคาเดิมยังอยู่ครบ'))return;
+    run(async()=>{
+      if(kind==='rule'){await rpc('inbox_remove_discount_rule',{p_rule:x.id});return 'ลบขั้นส่วนลดแล้ว'}
+      const r=kind==='type'?await rpc('inbox_remove_product_type',{p_type:x.id}):await rpc('inbox_remove_product_size',{p_size:x.id});
+      const what=kind==='type'?'สินค้า':'ขนาด';
+      return r.mode==='hard'?'ลบ'+what+'แล้ว':'ซ่อน'+what+'แล้ว — ลบจริงไม่ได้เพราะมี '+r.used+' ออเดอร์ที่ใช้อยู่ (ประวัติราคาเดิมยังอยู่ครบ)'});
+  }
+  // One form for a product, a size or a discount step, like the Mac CatalogEditSheet.
+  function editSheet(kind,type,x){
+    const ov=h('div',{class:'overlay',style:'z-index:60'}),done=()=>ov.remove();
+    const inp=(v,ph,mode)=>{const i=h('input',{type:'text',placeholder:ph||'',inputmode:mode||'text'});i.value=v==null?'':v;return i};
+    const fld=(l,c)=>h('label',{class:'fld'},h('span',null,l),c);
+    const seg=(opts,cur,onPick)=>{let v=cur;const box=h('div',{class:'tabs'});const d=()=>box.replaceChildren(...opts.map(([k,l])=>h('button',{type:'button',class:v===k?'on':'',onclick:()=>{v=k;d();onPick&&onPick(k)}},l)));d();box.val=()=>v;return box};
+    const err=h('div'),ok=h('button',{type:'button',class:'primary'},'บันทึก');
+    let title,fields,payload;
+    if(kind==='type'){
+      title=x?'แก้ไขสินค้า':'เพิ่มสินค้า';
+      const name=inp(x&&x.name,'เช่น Standy'),code=inp(x&&x.code,'เช่น standy'),spec=inp(x&&x.spec,'เช่น PP board 3 มม. พร้อมขาตั้ง');
+      const design=seg([['unset','ยังไม่กำหนด'],['yes','รวมค่าออกแบบ'],['no','ไม่รวม']],x?(x.design_included===true?'yes':x.design_included===false?'no':'unset'):'unset');
+      const rs=st.rates||[];let rate=null;
+      if(rs.length){rate=h('select',null,...rs.map((r,i)=>h('option',{value:i===0?'':r.id},r.name+' × '+r.rate+(i===0?' (ค่าเริ่มต้น)':''))));
+        rate.value=x&&x.custom_size_rate_id&&rs.slice(1).some(r=>r.id===x.custom_size_rate_id)?x.custom_size_rate_id:''}
+      fields=[fld('ชื่อสินค้า *',name),fld('รหัส (เว้นว่างให้สร้างจากชื่อ)',code),fld('สเปค',spec),fld('ค่าออกแบบ',design),rate?fld('ตัวคูณราคาขนาดพิเศษ',rate):null];
+      payload=()=>{const p={name:name.value,code:code.value,spec:spec.value,design_included:design.val()==='yes'?true:design.val()==='no'?false:null};
+        if(x)p.id=x.id;if(st.rates)p.custom_size_rate_id=rate?rate.value:'';return p};
+    }else if(kind==='size'){
+      title=(x?'แก้ไขขนาด':'เพิ่มขนาด')+' • '+type.name;
+      const name=inp(x&&x.label,'เช่น 160 cm'),code=inp(x&&x.code,''),price=inp(x?plainNum(x.price):'','0','decimal'),w=inp(x?plainNum(x.w_cm):'','','decimal'),hh=inp(x?plainNum(x.h_cm):'','','decimal');
+      fields=[fld('ชื่อขนาด *',name),fld('รหัส (เว้นว่างให้สร้างจากชื่อ)',code),fld('ราคาต่อชิ้น (บาท) *',price),h('div',{class:'pmpair'},fld('กว้าง (ซม.)',w),fld('สูง (ซม.)',hh))];
+      payload=()=>{const p=numIn(price.value);if(p==null||!Number.isFinite(p))throw new Error('ราคาต้องเป็นตัวเลข');
+        const o={product_type_id:type.id,label:name.value,code:code.value,price:p};if(x)o.id=x.id;
+        for(const [k,el] of [['w_cm',w],['h_cm',hh]]){if(el.value.trim()){const v=numIn(el.value);if(!Number.isFinite(v))throw new Error('ขนาดต้องเป็นตัวเลข');o[k]=v}}
+        return o};
+    }else{
+      title=(x?'แก้ไขส่วนลด':'เพิ่มส่วนลด')+' • '+type.name;
+      const q=inp(x?String(x.min_qty):'','เช่น 5','numeric'),unit=inp(x?plainNum(x.unit_price):'','','decimal'),pct=inp(x?plainNum(x.percent):'','1–100','decimal');
+      const fU=fld('ราคาต่อชิ้น (บาท) *',unit),fP=fld('ลด (%) *',pct);
+      const show=k=>{fU.style.display=k==='unit_price_tier'?'':'none';fP.style.display=k==='percent'?'':'none'};
+      const type_=seg([['unit_price_tier','ราคาต่อชิ้น'],['percent','ลดเปอร์เซ็นต์']],x?x.type:'unit_price_tier',show);show(type_.val());
+      fields=[fld('ชนิด',type_),fld('ตั้งแต่กี่ชิ้น *',q),fU,fP];
+      payload=()=>{const n=Number(q.value.trim());if(!q.value.trim()||!Number.isInteger(n))throw new Error('จำนวนขั้นต่ำต้องเป็นจำนวนเต็มตั้งแต่ 1');
+        const o={product_type_id:type.id,type:type_.val(),min_qty:n};if(x)o.id=x.id;
+        if(o.type==='unit_price_tier'){const u=numIn(unit.value);if(u==null||!Number.isFinite(u))throw new Error('ต้องใส่ราคาต่อชิ้นที่ไม่ติดลบ');o.unit_price=u}
+        else{const p=numIn(pct.value);if(p==null||!Number.isFinite(p))throw new Error('ส่วนลดต้องอยู่ระหว่าง 1–100%');o.percent=p}
+        return o};
+    }
+    ok.onclick=async()=>{
+      err.replaceChildren();let p;try{p=payload()}catch(e){err.replaceChildren(h('div',{class:'note err'},e.message));return}
+      const [fn,key]=kind==='type'?['inbox_save_product_type','p_type']:kind==='size'?['inbox_save_product_size','p_size']:['inbox_save_discount_rule','p_rule'];
+      ok.disabled=true;ok.textContent='กำลังบันทึก…';
+      try{await rpc(fn,{[key]:p});done();toast('บันทึกแล้ว');await load()}
+      catch(e){err.replaceChildren(h('div',{class:'note err'},e.message));ok.disabled=false;ok.textContent='บันทึก'}
+    };
+    ov.append(h('div',{class:'sheet tall'},sheetHead(title,done),...fields.filter(Boolean),err,ok));
+    ov.onclick=e=>{if(e.target===ov)done()};document.body.append(ov);
   }
   draw();load();
 }
