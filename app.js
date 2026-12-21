@@ -4077,6 +4077,7 @@ function openTeam(){
   listEls=null;updateTeam(true);
 }
 // customer chats that can be tagged or attached (LINE and Instagram), like the Mac app
+function miniAvatar(c){const el=avatarFor(c).cloneNode(true);el.classList.add('sm');const im=el.querySelector('img');if(im)im.onerror=()=>im.remove();return el}
 function teamChats(){return S.state?S.state.conversations.filter(c=>/^(line|ig|instagram):/.test(c.id)&&c.customer):[]}
 // "@name" being typed at the end of the text
 function teamMentionQuery(v){const at=v.lastIndexOf('@');if(at<0)return null;const q=v.slice(at+1);return q.includes('\n')||q.length>30?null:q}
@@ -4086,9 +4087,9 @@ function teamComposer(){
   const list=q==null?[]:teamChats().filter(c=>!q||c.customer.toLowerCase().includes(q.toLowerCase())).slice(0,6);
   sugg.style.display=list.length?'':'none';
   sugg.replaceChildren(...list.map(c=>h('button',{type:'button',class:'row',onmousedown:e=>e.preventDefault(),onclick:()=>teamPick(c)},
-    h('b',null,'@'+c.customer),h('small',null,CHANNEL[(c.id.split(':')[0]==='instagram'?'ig':c.id.split(':')[0])]||''))));
+    miniAvatar(c),h('b',null,'@'+c.customer),h('small',null,CHANNEL[(c.id.split(':')[0]==='instagram'?'ig':c.id.split(':')[0])]||''))));
   chip.style.display=t.attached?'':'none';
-  chip.replaceChildren(...(t.attached?[h('span',null,'🗂 เคสลูกค้า: '+t.attached.customer),
+  chip.replaceChildren(...(t.attached?[h('span',{class:'tc'},t.attached.chat?miniAvatar(t.attached.chat):null,'เคสลูกค้า: '+t.attached.customer),
     h('button',{type:'button',class:'x','aria-label':'เอาเคสออก',onclick:()=>{t.attached=null;teamComposer()}},icon('close'))]:[]));
   send.disabled=t.sending||(!ta.value.trim()&&!t.attached);
 }
@@ -4105,8 +4106,8 @@ function pickTeamCase(){
   function draw(){
     const v=q.value.trim().toLowerCase();
     const list=teamChats().filter(c=>!v||c.customer.toLowerCase().includes(v)).slice(0,60);
-    box.replaceChildren(...(list.length?list.map(c=>h('button',{type:'button',class:'row custrowitem',onclick:()=>{if(S.team){S.team.attached={id:c.id,customer:c.customer};teamComposer()}close()}},
-      h('div',{class:'cmain'},h('b',null,c.customer),h('small',null,(c.messages&&c.messages[0]&&c.messages[0].body||'').slice(0,60))),
+    box.replaceChildren(...(list.length?list.map(c=>h('button',{type:'button',class:'row custrowitem',onclick:()=>{if(S.team){S.team.attached={id:c.id,customer:c.customer,chat:c};teamComposer()}close()}},
+      miniAvatar(c),h('div',{class:'cmain'},h('b',null,c.customer),h('small',null,(c.messages&&c.messages[0]&&c.messages[0].body||'').slice(0,60))),
       h('div',{class:'cside'},h('small',null,'แนบ')))):[h('div',{class:'empty small'},'ไม่พบแชทลูกค้า')]));
   }
   layer.append(h('div',{class:'pickhead'},h('b',null,'แนบเคสลูกค้า'),closeBtn(close,true)),h('div',{class:'ordersbody full aibody'},q,box));
