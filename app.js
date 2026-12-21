@@ -1835,16 +1835,17 @@ async function openOrderDetail(id){
       const [d,opt]=await Promise.all([rpc('inbox_order_detail',{p_order:id}),rpc('inbox_order_status_options',{p_order:id})]);
       if(S.ord!==o||o.view!=='detail')return;
       const nodes=[orderHero(d,opt),orderCard(d,true)];
-      const info=[];
-      if(d.design_approved_planned)info.push(['อนุมัติแบบ (แผน)',dateTh(d.design_approved_planned)]);
-      if(d.ship_by_planned)info.push(['วันส่งของ (แผน)',dateTh(d.ship_by_planned)]);
-      if(d.priority&&d.priority!=='normal')info.push(['ความสำคัญ',d.priority]);
-      if(info.length)nodes.push(h('div',{class:'ocard'},info.map(([k,v])=>h('div',{class:'kv'},h('span',null,k),h('b',null,v)))));
+      nodes.push(discountBlock(d,draw));
+      if(itemsEditable(d))nodes.push(h('button',{type:'button',class:'sumbtn',onclick:()=>openItemsEditor(d,draw)},'แก้รายการและส่วนลด'));
+      nodes.push(timelineBlock(d,draw));
+      if(d.priority&&d.priority!=='normal')nodes.push(h('div',{class:'ocard'},h('div',{class:'kv'},h('span',null,'ความสำคัญ'),h('b',null,d.priority==='rush'?'งานเร่ง':d.priority))));
       nodes.push(statusBlock(d,opt,draw,o.fromChat&&d.status==='inquiry'&&S.chat?()=>confirmOrderSheet(d,draw):null));
       nodes.push(paymentBlock(d,draw));
       nodes.push(shippingBlock(d,draw));
+      nodes.push(artworkBlock(d,draw));
+      nodes.push(trackingLinkBlock(d));
       if(!o.fromChat&&d.conversation_id&&conv(d.conversation_id))nodes.push(h('button',{type:'button',class:'menuitem',onclick:()=>{S.ord=null;openChat(d.conversation_id)}},'💬 เปิดแชทลูกค้า'));
-      body.replaceChildren(...nodes);
+      body.replaceChildren(...nodes.filter(Boolean));
     }catch(e){body.replaceChildren(h('div',{class:'empty'},e.message))}
   }
   draw();
@@ -1868,7 +1869,278 @@ function statusBlock(d,opt,redraw,confirmOrder){
   box.append(msg);return box;
 }
 
-// ---- orders linked to this chat (read only; editing stays in the Mac app)
+// ---- editing an order on the phone (same server rules as the Mac app's order panel)
+const itemsEditable=d=>!['shipped','done','cancelled'].includes(d.status);
+// Discount line label and, above the admin limit, the approval bar (the owner approves or removes it).
+function discountBlock(d,redraw){
+  if(!(d.discount_needs_approval===true))return null;
+  const owner=d.my_role==='owner';
+  const box=h('div',{class:'note err'},h('b',null,'ส่วนลดเกินสิทธิ์แอดมิน — '+(owner?'รอคุณอนุมัติ':'รอ Owner อนุมัติ')));
+  if(owner){
+    const decide=async approve=>{
+      if(!approve&&!confirm('ตัดส่วนลด '+money2(d.discount_amount)+' บาทออก ยอดรวมจะกลับเป็น '+money2(Number(d.subtotal||0)+Number(d.shipping_fee||0)+Number(d.rush_fee||0))+' บาท?'))return;
+      try{await rpc('inbox_decide_order_discount',{p_order:d.id,p_decision:approve?'approve':'reject'});toast(approve?'อนุมัติส่วนลดแล้ว':'ตัดส่วนลดออกแล้ว — คิดราคาเต็ม');redraw()}
+      catch(e){toast(e.message)}
+    };
+    box.append(h('div',{class:'linkrow'},h('button',{type:'button',class:'primary small',onclick:()=>decide(true)},'อนุมัติ'),h('button',{type:'button',class:'linkbtn danger',onclick:()=>decide(false)},'ไม่อนุมัติ')));
+  }
+  return box;
+}
+function discountLabel(d){
+  let t='ส่วนลด';
+  if(d.discount_type==='percent'&&d.discount_value)t+=' '+money2(d.discount_value)+'%';
+  if(d.discount_reason)t+=' ('+d.discount_reason+')';
+  return t;
+}
+// Edit an order's items and its discount: catalog lines priced by the shop table, or custom lines with the admin's
+// price. The server prices again and recomputes discount and totals (inbox_update_order_items, migration 040).
+async function openItemsEditor(d,redraw){
+  const layer=h('div',{class:'overlay viewer filelayer'});
+  const body=h('div',{class:'ordersbody full'},h('div',{class:'empty'},'กำลังโหลดรายการ…'));
+  layer.append(h('div',{class:'pickhead'},h('b',null,'แก้รายการและส่วนลด '+d.order_no),closeBtn(()=>layer.remove(),true)),body);
+  document.body.append(layer);
+  let detail,catalog,reasons=[];
+  try{
+    [detail,catalog]=await Promise.all([rpc('inbox_order_items',{p_order:d.id}),rpc('inbox_draft_catalog',{})]);
+    reasons=((await rpc('inbox_quick_texts',{}).catch(()=>({}))).discount_reasons)||[];
+  }catch(e){body.replaceChildren(h('div',{class:'empty'},e.message));return}
+  const byId=new Map(catalog.map(z=>[z.id,z]));
+  // Catalog lines show today's table price (the server prices them again); custom lines keep their own price.
+  const lines=detail.items.map(i=>{
+    const custom=!i.size_id||i.is_custom,z=!custom&&byId.get(i.size_id);
+    return custom?{custom:true,product:i.product_name,size:i.size_label,price:Number(i.unit_price),quantity:i.quantity}
+      :{size_id:i.size_id,product:i.product_name,size:i.size_label,price:Number(z?z.price:i.unit_price),quantity:i.quantity};
+  });
+  const types=[...new Set(catalog.map(z=>z.product))];
+  const typeSel=h('select',null,[h('option',{value:''},'เลือกประเภทสินค้า'),...types.map(t=>h('option',{value:t},t))]);
+  const sizeSel=h('select',{disabled:true},[h('option',{value:''},'เลือกขนาด')]);
+  typeSel.onchange=()=>{const l=catalog.filter(z=>z.product===typeSel.value);
+    sizeSel.replaceChildren(h('option',{value:''},l.length?'เลือกขนาด':'เลือกประเภทสินค้าก่อน'),...l.map(z=>h('option',{value:z.id},z.size+' · '+money2(z.price)+' บาท')));sizeSel.disabled=!l.length};
+  const qty=h('input',{type:'number',inputmode:'numeric',min:'1',max:'999',value:'1'});
+  const custom=h('input',{type:'checkbox'});
+  const cSize=h('input',{type:'text',placeholder:'ขนาดพิเศษ (เช่น 80×200 ซม.)'}),cPrice=h('input',{type:'number',inputmode:'decimal',placeholder:'ราคาต่อชิ้น (บาท)'});
+  const customBox=h('div',{style:'display:none;gap:8px;flex-direction:column'},cSize,cPrice);
+  custom.onchange=()=>{customBox.style.display=custom.checked?'flex':'none';sizeSel.style.display=custom.checked?'none':''};
+  const startType=d.discount_type||(Number(d.discount_amount)>0?'amount':'none');
+  const dType=h('select',null,[['none','ไม่มีส่วนลด'],['percent','ส่วนลด %'],['amount','ส่วนลดเป็นเงิน']].map(([v,t])=>h('option',{value:v},t)));dType.value=startType;
+  const dVal=h('input',{type:'number',inputmode:'decimal',placeholder:'ค่าส่วนลด'});if(Number(d.discount_value)>0)dVal.value=String(d.discount_value);
+  const dReason=h('input',{type:'text',placeholder:'เหตุผลส่วนลด',list:'ereasons'});dReason.value=d.discount_reason||'';
+  const start=[dType.value,dVal.value,dReason.value].join('|');
+  const list=h('div',{class:'items'}),totalEl=h('div',{class:'kv'}),dNote=h('div',{class:'meta'});
+  const err=h('div',{class:'note err',style:'display:none'});
+  const itemsTotal=()=>lines.reduce((n,l)=>n+l.price*l.quantity,0);
+  const dNum=()=>Number(dVal.value||0);
+  const dAmount=()=>dType.value==='percent'?Math.round(itemsTotal()*Math.min(Math.max(dNum(),0),100))/100:dType.value==='amount'?Math.min(Math.max(dNum(),0),itemsTotal()):0;
+  const redrawLines=()=>{
+    list.replaceChildren(...(lines.length?lines.map((l,i)=>{
+      const q=h('input',{type:'number',inputmode:'numeric',min:'1',max:'999',value:String(l.quantity),class:'qtyin','aria-label':'จำนวน '+l.product});
+      q.oninput=()=>{const n=Number(q.value);if(Number.isInteger(n)&&n>=1&&n<=999){l.quantity=n;sums()}};
+      const rm=closeBtn(()=>{lines.splice(i,1);redrawLines()});rm.setAttribute('aria-label','ลบรายการนี้');if(lines.length<2)rm.disabled=true;
+      return h('div',{class:'item edit'},h('span',null,l.product+' '+l.size+(l.custom?' (ขนาดพิเศษ)':'')),h('span',{class:'itemctl'},'×',q,h('b',{class:'lt'},baht(l.price*l.quantity)),rm));
+    }):[h('div',{class:'meta'},'ต้องมีสินค้าอย่างน้อย 1 รายการ')]));
+    sums();
+  };
+  const sums=()=>{
+    list.querySelectorAll('.item').forEach((row,i)=>{const b=row.querySelector('.lt');if(b&&lines[i])b.textContent=baht(lines[i].price*lines[i].quantity)});
+    totalEl.replaceChildren(h('span',null,'รวมก่อนส่วนลด'),h('b',null,baht(itemsTotal())));
+    dNote.textContent=dAmount()>0?'ส่วนลด '+baht(dAmount())+' (ระบบคิดใหม่ตอนบันทึก)':'';
+  };
+  dType.onchange=sums;dVal.oninput=sums;
+  const add=h('button',{type:'button',class:'sumbtn'},'เพิ่มรายการ');
+  add.onclick=()=>{
+    err.style.display='none';const q=Number(qty.value);
+    const fail=t=>{err.textContent=t;err.style.display=''};
+    if(!Number.isInteger(q)||q<1||q>999)return fail('จำนวนต้องเป็นเลข 1-999');
+    if(lines.length>=50)return fail('ใส่ได้ไม่เกิน 50 รายการ');
+    if(custom.checked){const price=Number(cPrice.value);
+      if(!typeSel.value||!cSize.value.trim()||cPrice.value===''||!(price>=0&&price<=1e6))return fail('เลือกประเภทสินค้า และกรอกขนาดกับราคาให้ครบ');
+      lines.push({custom:true,product:typeSel.value,size:cSize.value.trim(),price,quantity:q});cSize.value=cPrice.value='';
+    }else{const z=byId.get(sizeSel.value);if(!z)return fail(typeSel.value?'เลือกขนาดก่อน':'เลือกประเภทสินค้าและขนาดก่อน');
+      lines.push({size_id:z.id,product:z.product,size:z.size,price:Number(z.price),quantity:q});sizeSel.value=''}
+    qty.value='1';redrawLines();
+  };
+  const save=h('button',{type:'button',class:'primary'},'บันทึกรายการ');
+  save.onclick=async()=>{
+    err.style.display='none';const fail=t=>{err.textContent=t;err.style.display='';save.disabled=false;save.textContent='บันทึกรายการ'};
+    if(!lines.length)return fail('ต้องมีสินค้าอย่างน้อย 1 รายการ');
+    if(lines.some(l=>!(Number.isInteger(l.quantity)&&l.quantity>=1&&l.quantity<=999)))return fail('จำนวนต้องเป็นเลข 1-999');
+    if(dType.value!=='none'&&dVal.value!==''&&isNaN(Number(dVal.value)))return fail('ใส่ตัวเลขส่วนลด');
+    if(dType.value==='percent'&&dNum()>100)return fail('ส่วนลดไม่เกิน 100%');
+    if(dAmount()>0&&!dReason.value.trim())return fail('ใส่เหตุผลส่วนลด');
+    save.disabled=true;save.textContent='กำลังบันทึก…';
+    try{
+      const rows=lines.map(l=>l.custom?{product_name:l.product,size_label:l.size,quantity:l.quantity,unit_price:l.price}:{size_id:l.size_id,quantity:l.quantity});
+      const r=await rpc('inbox_update_order_items',{p_order:detail.order_id,p_expected_items:detail.items.map(i=>i.id),p_items:rows});
+      let total=r.total,waiting=false;
+      if([dType.value,dVal.value,dReason.value].join('|')!==start){
+        const t=dNum()>0?dType.value:'none';
+        const x=await rpc('inbox_set_order_discount',{p_order:detail.order_id,p_type:t,p_value:t==='none'?0:dNum(),p_reason:t==='none'?null:dReason.value.trim(),p_expected_total:r.total});
+        total=x.total;waiting=x.discount_needs_approval;
+      }
+      layer.remove();toast('บันทึกรายการของ '+r.order_no+' แล้ว • ยอดรวม '+money2(total)+' บาท'+(waiting?' • ส่วนลดรอเจ้าของร้านอนุมัติ':''));redraw();
+    }catch(e){fail('แก้รายการสินค้าไม่สำเร็จ: '+e.message)}
+  };
+  const fld=(t,el)=>h('label',{class:'fld'},h('span',null,t),el);
+  body.replaceChildren(
+    h('div',{class:'ocard'},h('b',null,'รายการสินค้า'),list,totalEl),
+    h('div',{class:'ocard'},h('b',null,'เพิ่มสินค้า'),fld('ประเภท',typeSel),fld('ขนาด',sizeSel),customBox,h('label',{class:'chk'},custom,' ขนาดพิเศษ (กำหนดราคาเอง)'),fld('จำนวน',qty),add),
+    h('div',{class:'ocard'},h('b',null,'ส่วนลด'),dType,dVal,dReason,h('datalist',{id:'ereasons'},reasons.map(x=>h('option',{value:x}))),dNote),
+    h('div',{class:'meta'},'ราคาในรายการเป็นราคาก่อนส่วนลด ระบบคิดส่วนลดตามจำนวน และส่วนลดของออเดอร์ใหม่เมื่อบันทึก'),
+    err,save);
+  redrawLines();
+}
+// ลิงก์ติดตามลูกค้า: a read-only page where the customer sees status, timeline, amounts and the tracking number.
+function trackingLinkBlock(d){
+  const box=h('div',{class:'ocard'},h('b',null,'ลิงก์ติดตามลูกค้า'),h('div',{class:'meta'},'กำลังโหลด…'));
+  const url=t=>'https://standbyy.vercel.app/track/'+t;
+  const draw=link=>{
+    const kids=[h('b',null,'ลิงก์ติดตามลูกค้า')];
+    if(link&&link.token&&link.id){
+      const u=url(link.token);
+      kids.push(h('div',{class:'linkbox'},u),
+        h('button',{type:'button',class:'primary',onclick:async()=>{
+          try{await navigator.clipboard.writeText(u);toast('ก็อปลิงก์ลูกค้าแล้ว — วางในแชทได้เลย')}
+          catch(e){if(navigator.share)navigator.share({url:u}).catch(()=>{});else toast('คัดลอกไม่ได้')}}},'ก็อปส่งลูกค้า'),
+        h('div',{class:'linkrow'},h('a',{class:'linkbtn',href:u,target:'_blank',rel:'noopener noreferrer'},'ดูแบบที่ลูกค้าเห็น'),
+          h('button',{type:'button',class:'linkbtn danger',onclick:async()=>{
+            if(!confirm('ยกเลิกลิงก์ติดตาม? ลิงก์เดิมจะเปิดไม่ได้ทันที'))return;
+            try{draw(await rpc('inbox_revoke_tracking_link',{p_order:d.id,p_link:link.id}));toast('ยกเลิกลิงก์แล้ว')}catch(e){toast(e.message)}}},'ยกเลิกลิงก์')),
+        h('div',{class:'meta'},(link.view_count>0?'ลูกค้าเปิดดูแล้ว '+link.view_count+' ครั้ง':'ลูกค้ายังไม่เคยเปิดดู')+(link.revoked>0?' · ยกเลิกไปแล้ว '+link.revoked+' ลิงก์':'')));
+    }else{
+      const b=h('button',{type:'button',class:'primary',disabled:d.status==='cancelled'||!link,onclick:async()=>{
+        b.disabled=true;b.textContent='กำลังสร้าง…';
+        try{draw(await rpc('inbox_create_tracking_link',{p_order:d.id}))}catch(e){toast(e.message);b.disabled=false;b.textContent='สร้างลิงก์ติดตาม'}}},'สร้างลิงก์ติดตาม');
+      kids.push(h('div',{class:'meta'},'สร้างลิงก์ให้ลูกค้ากดดูสถานะเองได้ ไม่ต้องสมัคร — ลูกค้าเห็นสถานะ ไทม์ไลน์ ยอดเงิน และเลขพัสดุ แต่แก้อะไรไม่ได้'),b);
+    }
+    box.replaceChildren(...kids);
+  };
+  rpc('inbox_order_tracking',{p_order:d.id}).then(draw).catch(e=>box.replaceChildren(h('b',null,'ลิงก์ติดตามลูกค้า'),h('div',{class:'note err'},e.message)));
+  return box;
+}
+// ---- Artwork (inbox_order_artwork / inbox_artwork_change, migration 039): versions with thumbnails, status buttons,
+// approve all, delete before production, upload pictures or PDF up to 25 MB. Rules live in SQL, as on the Mac.
+const ART_STATUS={draft:'ร่าง',awaiting_customer:'รอลูกค้าตอบ',approved:'อนุมัติแล้ว',rejected:'ไม่ผ่าน'};
+const ART_MAX=25*1024*1024;
+const artBlobs=new Map();
+async function artworkBlob(path){
+  if(artBlobs.has(path))return artBlobs.get(path);
+  const p=authed(async()=>{
+    const r=await fetch(SB+'/storage/v1/object/authenticated/artwork/'+path.split('/').map(encodeURIComponent).join('/'),{headers:{apikey:S.session.publicKey,Authorization:'Bearer '+S.session.token},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!r.ok)throw new ApiError(r.status,'โหลดไฟล์ไม่สำเร็จ');return r.blob();
+  });
+  artBlobs.set(path,p);p.catch(()=>artBlobs.delete(path));return p;
+}
+function artworkBlock(d,redraw){
+  const box=h('div',{class:'ocard'},h('b',null,'Artwork'),h('div',{class:'meta'},'กำลังโหลด…'));
+  const file=h('input',{type:'file',accept:'image/*,application/pdf',multiple:true,style:'display:none'});
+  let art=null,busy=false;
+  const err=h('div',{class:'note err',style:'display:none'});
+  const fail=t=>{err.textContent=t;err.style.display=''};
+  async function run(action,args){
+    if(busy)return;busy=true;err.style.display='none';
+    try{await rpc('inbox_artwork_change',Object.assign({p_action:action,p_order:null,p_artwork:null,p_path:null,p_status:null,p_comment:null},args));await load()}
+    catch(e){fail(e.message)}finally{busy=false}
+  }
+  file.onchange=async()=>{
+    const fs=[...file.files];file.value='';if(!fs.length||busy||!art)return;
+    busy=true;err.style.display='none';
+    const big=fs.filter(f=>f.size>ART_MAX).map(f=>f.name);
+    try{
+      for(const f of fs){
+        if(f.size>ART_MAX)continue;
+        const isPdf=f.type==='application/pdf'||/\.pdf$/i.test(f.name);
+        const ext=isPdf?'pdf':((f.name.split('.').pop()||'').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,5)||'png');
+        const path=art.order_id.toLowerCase()+'/'+uuid()+'.'+ext;
+        await authed(async()=>{
+          const r=await fetch(SB+'/storage/v1/object/artwork/'+path,{method:'POST',headers:{apikey:S.session.publicKey,Authorization:'Bearer '+S.session.token,'Content-Type':f.type||(isPdf?'application/pdf':'image/'+ext),'x-upsert':'false'},body:f,credentials:'omit',referrerPolicy:'no-referrer'});
+          if(!r.ok)throw new ApiError(r.status,'อัปโหลด artwork ไม่สำเร็จ กรุณาลองใหม่');
+        });
+        await rpc('inbox_artwork_change',{p_action:'add',p_order:art.order_id,p_artwork:null,p_path:path,p_status:null,p_comment:null});
+      }
+      toast('เพิ่ม artwork แล้ว');
+    }catch(e){fail(e.message)}finally{busy=false;await load()}
+    if(big.length)fail('ไฟล์ใหญ่เกิน 25MB: '+big.join(', '));
+  };
+  function row(v){
+    const isPdf=/\.pdf$/i.test(v.file_url),isLink=/^https?:\/\//i.test(v.file_url);
+    const thumb=h('button',{type:'button',class:'artthumb','aria-label':'เปิด artwork v'+v.version},isPdf?'PDF':isLink?'ลิงก์':'');
+    if(!isPdf&&!isLink)artworkBlob(v.file_url).then(b=>{thumb.replaceChildren(h('img',{src:URL.createObjectURL(b),alt:''}))}).catch(()=>{thumb.textContent='รูป'});
+    thumb.onclick=async()=>{
+      if(isLink){window.open(v.file_url,'_blank','noopener');return}
+      try{const b=await artworkBlob(v.file_url);
+        if(isPdf)fileSheet({file_name:d.order_no+'-artwork-v'+v.version+'.pdf'},b);else viewPic(URL.createObjectURL(b))}
+      catch(e){fail(e.message)}
+    };
+    const editable=art.status!=='cancelled';
+    const btn=(t,fn,cls)=>h('button',{type:'button',class:'fchip'+(cls?' '+cls:''),onclick:fn},t);
+    const acts=[];
+    if(editable&&v.status!=='superseded'){
+      if(v.status==='draft')acts.push(btn('ส่งให้ลูกค้าแล้ว',()=>run('status',{p_artwork:v.id,p_status:'awaiting_customer'})));
+      if(v.status!=='approved')acts.push(btn('อนุมัติ',()=>run('status',{p_artwork:v.id,p_status:'approved'})));
+      if(v.status!=='rejected'&&v.status!=='approved')acts.push(btn('ไม่ผ่าน…',()=>{const c=prompt('artwork v'+v.version+' ไม่ผ่าน — ความเห็นลูกค้า (ไม่บังคับ)','');if(c===null)return;run('status',{p_artwork:v.id,p_status:'rejected',p_comment:c.slice(0,1000)})}));
+      if(v.status!=='draft')acts.push(btn('กลับเป็นร่าง',()=>run('status',{p_artwork:v.id,p_status:'draft'})));
+    }
+    if(editable&&!art.locked)acts.push(btn('ลบ',()=>{if(confirm('ลบ artwork v'+v.version+'? ลบได้เฉพาะก่อนเข้าผลิต'))run('delete',{p_artwork:v.id})},'danger'));
+    const st=ART_STATUS[v.status]||'ถูกแทนแล้ว';
+    return h('div',{class:'artrow'},thumb,h('div',{class:'artinfo'},
+      h('div',null,h('b',null,'v'+v.version),' ',h('span',{class:'artst '+v.status},st)),
+      v.customer_comment?h('div',{class:'meta'},v.customer_comment):null,
+      acts.length?h('div',{class:'fwrap'},acts):editable&&art.locked?h('div',{class:'meta'},'🔒 เข้าผลิตแล้ว ลบไม่ได้ ถ้าต้องลบ ให้ย้อนสถานะก่อน'):null));
+  }
+  function draw(){
+    const kids=[h('div',{class:'otop'},h('b',null,'Artwork'),h('span',{class:'meta'},art.active===0?'ยังไม่มี':'อนุมัติ '+art.approved+'/'+art.active))];
+    if(!art.versions.length)kids.push(h('div',{class:'meta'},'ยังไม่มี artwork'));
+    kids.push(...art.versions.map(row));
+    if(art.status!=='cancelled'){
+      kids.push(h('div',{class:'linkrow'},h('button',{type:'button',class:'sumbtn',onclick:()=>{if(!busy)file.click()}},'เพิ่มรูปหรือ PDF'),
+        art.versions.some(v=>!['approved','superseded'].includes(v.status))?h('button',{type:'button',class:'linkbtn',onclick:()=>run('approve_all',{p_order:art.order_id})},'อนุมัติทั้งหมด'):null),
+        h('div',{class:'meta'},'ไม่เกิน 25MB ต่อไฟล์'));
+    }
+    kids.push(err,file);box.replaceChildren(...kids);
+  }
+  async function load(){
+    try{art=await rpc('inbox_order_artwork',{p_order:d.id});draw()}
+    catch(e){box.replaceChildren(h('b',null,'Artwork'),h('div',{class:'note err'},e.message))}
+  }
+  load();
+  return box;
+}
+// ---- Timeline: planned อนุมัติแบบ / วันส่งของ and the use date can be moved (inbox_order_move_milestone, checked on
+// the server); a date that already happened, or a closed order, stays as text. Same rules as the Mac order panel.
+const FLOW=['inquiry','confirmed','designing','design_approved','in_production','ready_to_ship','shipped','done'];
+function timelineBlock(d,redraw){
+  const reached=s=>{const a=FLOW.indexOf(d.status),b=FLOW.indexOf(s);return a>=0&&b>=0&&a>=b};
+  const lock=(key,done)=>['done','cancelled'].includes(d.status)?'งานปิดหรือยกเลิกแล้ว แก้วันที่ไม่ได้':key==='needed_by_date'?(d.status==='shipped'?'ส่งออกแล้ว เลื่อนวันใช้งานไม่ได้':null):done?'เกิดขึ้นจริงแล้ว เลื่อนวันไม่ได้':null;
+  const day=v=>v?String(v).slice(0,10):'';
+  const row=(title,key,done)=>{
+    const raw=key?d[key]:null,why=key?lock(key,done):null;
+    const dot=h('span',{class:'tdot'+(done?' on':'')+(key==='needed_by_date'?' dia':'')});
+    let val;
+    if(key&&!why){
+      const min=key==='needed_by_date'?todayInput():key==='ship_by_planned'?day(d.design_approved_planned):'';
+      const max=key==='needed_by_date'?'':day(key==='design_approved_planned'?(d.ship_by_planned||d.needed_by_date):d.needed_by_date);
+      val=h('input',{type:'date',class:'tdate',value:day(raw),min:min||null,max:max||null,'aria-label':'เลื่อนวัน'+title});
+      val.onchange=async()=>{
+        if(!val.value){val.value=day(raw);return}
+        if(val.value===day(raw))return;
+        const note=key==='needed_by_date'?'\nระบบจะวางแผนวันอนุมัติแบบและวันส่งของใหม่ให้ (วันที่เกิดขึ้นจริงแล้วไม่เปลี่ยน)':'';
+        if(!confirm('เลื่อนวัน'+title+'ของ '+d.order_no+' เป็น '+dateTh(val.value)+'?'+note)){val.value=day(raw);return}
+        try{const r=await rpc('inbox_order_move_milestone',{p_order:d.id,p_key:key,p_date:val.value,p_expected:raw||null});
+          toast('เลื่อนวัน'+r.label+'ของ '+r.order_no+' เป็น '+dateTh(val.value)+' แล้ว');redraw()}
+        catch(e){toast('เลื่อนวันไม่สำเร็จ: '+e.message);val.value=day(raw)}
+      };
+    }else val=h('b',{title:why||''},raw?dateTh(raw):'—');
+    return h('div',{class:'trow'},dot,h('span',{class:'tlabel'},title),val);
+  };
+  return h('div',{class:'ocard'},h('b',null,'กำหนดการ'),
+    row('คอนเฟิร์ม',null,reached('confirmed')),
+    row('อนุมัติแบบ','design_approved_planned',reached('design_approved')),
+    row('วันส่งของ','ship_by_planned',reached('shipped')),
+    row('วันใช้งาน','needed_by_date',d.status==='done'),
+    h('div',{class:'meta'},'แตะวันที่เพื่อเลื่อน วันที่เกิดขึ้นจริงแล้วเลื่อนไม่ได้'));
+}
+
+// ---- orders linked to this chat
 const baht=n=>Number(n||0).toLocaleString('th-TH',{minimumFractionDigits:0,maximumFractionDigits:2})+' บาท';
 const STATUS={inquiry:'รอคอนเฟิร์ม',confirmed:'คอนเฟิร์มแล้ว',designing:'กำลังออกแบบ',design_approved:'อนุมัติแบบแล้ว',in_production:'กำลังผลิต',ready_to_ship:'พร้อมส่ง',shipped:'ส่งออกแล้ว',done:'จัดส่งเรียบร้อย',cancelled:'ยกเลิก'};
 const SHIP={ems:'EMS',grab_normal:'Grab',grab_from_customer:'Grab (ลูกค้าเรียก)',pickup:'รับที่ร้าน'};
@@ -1897,7 +2169,7 @@ function orderCard(o,noTop){
     row('วันส่งของ',dateTh(o.needed_by_date)),
     row('จัดส่ง',SHIP[o.shipping_method]||'รอคอนเฟิร์ม'),o.tracking_no?row('เลขพัสดุ',o.tracking_no):null,
     h('div',{class:'items'},(o.items||[]).map(i=>h('div',{class:'item'},h('span',null,i.product_name+' '+(i.size_label||'')+' × '+i.quantity),h('span',null,baht(i.line_total))))),
-    o.discount_amount?row('ส่วนลด','-'+baht(o.discount_amount)):null,
+    o.discount_amount?row(discountLabel(o),'-'+baht(o.discount_amount)):null,
     o.rush_fee?row('ค่างานด่วน',baht(o.rush_fee)):null,
     o.shipping_fee?row('ค่าส่ง',baht(o.shipping_fee)):null,
     row('รวม',baht(o.total)),
