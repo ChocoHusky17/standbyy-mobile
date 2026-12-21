@@ -572,3 +572,11 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 .menuitem.custlink>span:first-child{color:var(--muted)}
 .menuitem.custlink b{flex:1;text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .menuitem.custlink .chev{color:var(--muted);font-size:18px}
+/* v67 team mentions */
+.teamsugg{background:var(--surface);border-top:1px solid var(--line);max-height:220px;overflow:auto;flex-shrink:0}
+.teamsugg .row{display:flex;justify-content:space-between;align-items:center;width:100%;padding:10px 14px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left}
+.teamsugg .row small{color:var(--muted)}
+.teamcase{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 10px 0;padding:8px 12px;border-radius:12px;background:var(--cream);color:var(--ink);font-size:14px;flex-shrink:0}
+.teamcase .x{border:0;background:transparent;color:var(--muted);padding:2px;display:flex}
+.composer .teamattach{border:0;background:transparent;color:var(--accent);padding:8px 4px;display:flex;align-self:flex-end}
+.aibody>input[type=search]{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:16px;background:var(--cream);color:var(--ink);margin-bottom:8px}

@@ -4065,14 +4065,52 @@ async function teamPeek(){
     refreshBadges()}catch(e){}
 }
 function openTeam(){
-  S.team={messages:[],lastRead:0,els:null,sending:false};
-  const ta=h('textarea',{rows:1,placeholder:'พิมพ์ถึงทีม…',oninput:()=>{ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,120)+'px';send.disabled=!ta.value.trim()}});
+  S.team={messages:[],lastRead:0,els:null,sending:false,mentions:[],attached:null};
+  const ta=h('textarea',{rows:1,placeholder:'พิมพ์ถึงทีม • @ เพื่อแท็กลูกค้า',oninput:()=>{ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,120)+'px';teamComposer()}});
   const send=h('button',{type:'button',class:'send','aria-label':'ส่ง',disabled:true,onclick:sendTeam},icon('send'));
+  const attach=h('button',{type:'button',class:'teamattach','aria-label':'แนบเคสลูกค้า',onclick:pickTeamCase},icon('users'));
   const msgs=h('div',{class:'msgs'});
   const note=h('div',{class:'note err',style:'display:none'});
-  S.team.els={ta,send,msgs,note};
-  root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'ทีมแอดมิน')),menuTabs('team'),note,msgs,h('div',{class:'composer'},ta,send));
+  const sugg=h('div',{class:'teamsugg',style:'display:none'}),chip=h('div',{class:'teamcase',style:'display:none'});
+  S.team.els={ta,send,msgs,note,sugg,chip};
+  root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'ทีมแอดมิน')),menuTabs('team'),note,msgs,sugg,chip,h('div',{class:'composer'},attach,ta,send));
   listEls=null;updateTeam(true);
+}
+// customer chats that can be tagged or attached (LINE and Instagram), like the Mac app
+function teamChats(){return S.state?S.state.conversations.filter(c=>/^(line|ig|instagram):/.test(c.id)&&c.customer):[]}
+// "@name" being typed at the end of the text
+function teamMentionQuery(v){const at=v.lastIndexOf('@');if(at<0)return null;const q=v.slice(at+1);return q.includes('\n')||q.length>30?null:q}
+function teamComposer(){
+  const t=S.team;if(!t)return;const {ta,send,sugg,chip}=t.els;
+  const q=teamMentionQuery(ta.value);
+  const list=q==null?[]:teamChats().filter(c=>!q||c.customer.toLowerCase().includes(q.toLowerCase())).slice(0,6);
+  sugg.style.display=list.length?'':'none';
+  sugg.replaceChildren(...list.map(c=>h('button',{type:'button',class:'row',onmousedown:e=>e.preventDefault(),onclick:()=>teamPick(c)},
+    h('b',null,'@'+c.customer),h('small',null,CHANNEL[(c.id.split(':')[0]==='instagram'?'ig':c.id.split(':')[0])]||''))));
+  chip.style.display=t.attached?'':'none';
+  chip.replaceChildren(...(t.attached?[h('span',null,'🗂 เคสลูกค้า: '+t.attached.customer),
+    h('button',{type:'button',class:'x','aria-label':'เอาเคสออก',onclick:()=>{t.attached=null;teamComposer()}},icon('close'))]:[]));
+  send.disabled=t.sending||(!ta.value.trim()&&!t.attached);
+}
+function teamPick(c){
+  const t=S.team;if(!t)return;const ta=t.els.ta,at=ta.value.lastIndexOf('@');if(at<0)return;
+  ta.value=ta.value.slice(0,at)+'@'+c.customer+' ';
+  if(!t.mentions.some(x=>x.conversation===c.id))t.mentions.push({conversation:c.id,name:c.customer});
+  ta.focus();teamComposer();
+}
+function pickTeamCase(){
+  const layer=h('div',{class:'overlay viewer filelayer'}),close=()=>layer.remove();
+  const box=h('div',{class:'custlist'});
+  const q=h('input',{type:'search',placeholder:'ค้นชื่อลูกค้า',oninput:draw});
+  function draw(){
+    const v=q.value.trim().toLowerCase();
+    const list=teamChats().filter(c=>!v||c.customer.toLowerCase().includes(v)).slice(0,60);
+    box.replaceChildren(...(list.length?list.map(c=>h('button',{type:'button',class:'row custrowitem',onclick:()=>{if(S.team){S.team.attached={id:c.id,customer:c.customer};teamComposer()}close()}},
+      h('div',{class:'cmain'},h('b',null,c.customer),h('small',null,(c.messages&&c.messages[0]&&c.messages[0].body||'').slice(0,60))),
+      h('div',{class:'cside'},h('small',null,'แนบ')))):[h('div',{class:'empty small'},'ไม่พบแชทลูกค้า')]));
+  }
+  layer.append(h('div',{class:'pickhead'},h('b',null,'แนบเคสลูกค้า'),closeBtn(close,true)),h('div',{class:'ordersbody full aibody'},q,box));
+  document.body.append(layer);draw();
 }
 function closeTeam(){S.team=null;renderList();poll(true)}
 async function updateTeam(first){
@@ -4107,14 +4145,15 @@ function drawTeam(toBottom){
   if(toBottom||near)box.scrollTop=box.scrollHeight;
 }
 async function sendTeam(){
-  const t=S.team;if(!t||t.sending)return;const body=t.els.ta.value.trim();if(!body)return;
-  t.sending=true;t.els.send.disabled=true;
+  const t=S.team;if(!t||t.sending)return;const body=t.els.ta.value.trim();if(!body&&!t.attached)return;
+  const tags=t.mentions.filter(x=>body.includes('@'+x.name));
+  t.sending=true;teamComposer();
   try{
-    await rpc('inbox_team_send',{p_body:body,p_conversation:null,p_mentions:[]});
-    t.els.ta.value='';t.els.ta.style.height='auto';await updateTeam();
+    await rpc('inbox_team_send',{p_body:body,p_conversation:t.attached?t.attached.id:null,p_mentions:tags});
+    t.els.ta.value='';t.els.ta.style.height='auto';t.mentions=[];t.attached=null;await updateTeam();
     t.els.msgs.scrollTop=t.els.msgs.scrollHeight;
   }catch(e){t.els.note.textContent=e.message;t.els.note.style.display=''}
-  finally{t.sending=false;t.els.send.disabled=!t.els.ta.value.trim()}
+  finally{t.sending=false;teamComposer()}
 }
 
 // ---- notifications (Web Push, roadmap 6-5)
