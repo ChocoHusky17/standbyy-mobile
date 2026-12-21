@@ -423,3 +423,24 @@ body.brandfont .ono,body.brandfont .oamt{font-family:FCMinimalBold,system-ui,san
 .nline .irow{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .kv.total{border-top:1px solid var(--line,rgba(0,0,0,.12));padding-top:8px;margin-top:4px;font-size:16px}
 .kv.total b{color:var(--brand)}
+/* AI: order from chat, order status */
+.spin{width:22px;height:22px;border:3px solid rgba(127,127,127,.25);border-top-color:var(--brand);border-radius:50%;margin:0 auto 10px;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.warntext{color:#c46a00}
+ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:3px;font-size:14px}
+.sumbtn.small{min-height:36px;padding:6px 14px;font-size:14px;width:auto}
+.sumbtn.small.go{background:var(--brand);color:var(--onbrand);border-color:var(--brand)}
+.wtiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.wtile{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:7px 9px;border-radius:10px;line-height:1.25;border:1px solid color-mix(in srgb,var(--c) 25%,transparent);
+  background:color-mix(in srgb,var(--c) 10%,transparent);color:var(--c);text-align:left;font-size:12px;font-weight:600}
+.wtile b{font-size:18px;margin-top:auto;color:var(--text,inherit)}
+.wtile.on{background:var(--c);color:#fff}.wtile.on b{color:#fff}
+.wrule{border-left:3px solid var(--c);padding:6px 10px;border-radius:6px;background:color-mix(in srgb,var(--c) 6%,transparent)}
+.wrule summary{font-weight:600;color:var(--c)}
+.wcard{border:1px solid var(--line,rgba(127,127,127,.2));border-left:4px solid var(--c);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.whead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.whead small{margin-left:auto;color:var(--muted)}
+.wtag{font-size:12px;font-weight:600;color:var(--c);background:color-mix(in srgb,var(--c) 12%,transparent);padding:2px 8px;border-radius:999px}
+.whead .wlate{color:#c62828;font-weight:600}
+.wquote{background:rgba(127,127,127,.1);border-radius:8px;padding:8px 10px;font-size:14px;white-space:pre-wrap;user-select:text}
+.wfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.wtodo{color:var(--c);font-weight:600;font-size:14px}.wbtns{display:flex;gap:6px}

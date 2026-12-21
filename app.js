@@ -347,6 +347,7 @@ function goSection(k){
   else if(k==='portfolio')openPortfolio();
   else if(k==='settings')openSettings();
   else if(k==='more')openMore();
+  else if(k==='watch')openWatch();
   else openPlaceholder(k);
 }
 function openMore(){
@@ -354,6 +355,7 @@ function openMore(){
   const item=(ic,t,sub,k)=>h('button',{type:'button',class:'moreitem',onclick:()=>goSection(k)},icon(ic),h('span',{class:'mi'},h('b',null,t),h('small',null,sub)),h('span',{class:'chev'},'›'));
   root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'เพิ่มเติม')),menuTabs('more'),
     h('div',{class:'ordersbody full'},
+      item('sparkle','สถานะออเดอร์ (AI)','AI อ่านแชทแล้วบอกว่าร้านยังค้างอะไรลูกค้า','watch'),
       item('tag','สินค้าและราคา','ขนาด ราคา ส่วนลด ค่าจัดส่ง','catalog'),
       item('image','คลังผลงาน','รูปผลงานและตารางราคา','portfolio'),
       item('gear','ตั้งค่า','โควต้า LINE แจ้งเตือน บัญชี','settings')));
@@ -1814,7 +1816,7 @@ async function openChatOrders(){
   const backToChat=()=>{S.ord=null;if(S.chat){buildChat();drawMessages(true)}else openChat(chat)};
   o.backToChat=backToChat;
   nav.push(backToChat,null);
-  o.showList=()=>{o.view='chatlist';root.replaceChildren(h('div',{class:'bar'},h('button',{type:'button',class:'back','aria-label':'กลับ',onclick:()=>nav.back(backToChat)},'‹'),h('h1',null,'ออเดอร์ของแชทนี้',h('small',null,(conv(chat)||{}).customer||'')),h('button',{type:'button','aria-label':'สร้างออเดอร์',onclick:openDraftOrder},'＋ สร้างออเดอร์')),list)};
+  o.showList=()=>{o.view='chatlist';root.replaceChildren(h('div',{class:'bar'},h('button',{type:'button',class:'back','aria-label':'กลับ',onclick:()=>nav.back(backToChat)},'‹'),h('h1',null,'ออเดอร์ของแชทนี้',h('small',null,(conv(chat)||{}).customer||'')),h('button',{type:'button','aria-label':'สร้างออเดอร์',onclick:chooseChatOrder},'＋ สร้างออเดอร์')),list)};
   o.showList();
   try{
     const rows=await rpc('inbox_linked_orders',{p_conversation:chat});
@@ -1829,7 +1831,7 @@ async function openOrderDetail(id){
   const toList=()=>{o.view='list';drawOrders();fillOrders();loadOrders(true)};
   if(!o.fromChat)nav.push(toList,null);else if(o.chatRows&&o.chatRows.length>1)nav.push(()=>o.showList(),null);
   const body=h('div',{class:'ordersbody full'},h('div',{class:'empty'},'กำลังโหลด…'));
-  root.replaceChildren(h('div',{class:'bar'},h('button',{type:'button',class:'back','aria-label':'กลับ',onclick:()=>{if(o.fromChat){if(o.chatRows&&o.chatRows.length>1)nav.back(()=>o.showList());else nav.back(o.backToChat);return}nav.back(toList)}},'‹'),h('h1',null,'ออเดอร์'),o.fromChat?h('button',{type:'button','aria-label':'สร้างออเดอร์',onclick:openDraftOrder},'＋ สร้างออเดอร์'):null),body);
+  root.replaceChildren(h('div',{class:'bar'},h('button',{type:'button',class:'back','aria-label':'กลับ',onclick:()=>{if(o.fromChat){if(o.chatRows&&o.chatRows.length>1)nav.back(()=>o.showList());else nav.back(o.backToChat);return}nav.back(toList)}},'‹'),h('h1',null,'ออเดอร์'),o.fromChat?h('button',{type:'button','aria-label':'สร้างออเดอร์',onclick:chooseChatOrder},'＋ สร้างออเดอร์'):null),body);
   async function draw(){
     try{
       const [d,opt]=await Promise.all([rpc('inbox_order_detail',{p_order:id}),rpc('inbox_order_status_options',{p_order:id})]);
@@ -2544,6 +2546,188 @@ async function openNewOrder(){
   grab.style.display=feeFixed()?'none':'';backNote.style.display=st.created<today?'':'none';
   dVal.style.display=dReason.style.display=st.dType==='none'?'none':'';
   drawCustomer();checkLink();linesChanged();
+}
+// ---- AI สร้างออเดอร์ (POST /v1/ai/order): the AI reads the chat and proposes an order from the shop's sizes; nothing is
+// saved until the admin confirms (as an order draft) or opens it in the usual draft form to change it first.
+const SHIP_TH={pending:'รอคอนเฟิร์ม',ems:'EMS',grab_normal:'Grab (ร้านเรียก)',grab_from_customer:'Grab (ลูกค้าเรียก)',pickup:'รับที่ร้าน'};
+function chooseChatOrder(){
+  const close=()=>overlay.remove();
+  const opt=(ic,t,sub,fn)=>h('button',{type:'button',class:'moreitem',onclick:()=>{close();fn()}},icon(ic),h('span',{class:'mi'},h('b',null,t),h('small',null,sub)),h('span',{class:'chev'},'›'));
+  const overlay=h('div',{class:'overlay',style:'z-index:40',onclick:e=>{if(e.target===overlay)close()}},h('div',{class:'sheet'},h('h2',null,'สร้างออเดอร์'),
+    opt('sparkle','AI สร้างออเดอร์','ให้ AI อ่านแชทแล้วสรุปรายการ วันใช้งาน การจัดส่ง',openAIOrder),
+    opt('tag','กรอกเอง','เลือกสินค้า ขนาด และวันใช้งานเอง',openDraftOrder),
+    h('div',{class:'actions'},h('button',{type:'button',onclick:close},'ยกเลิก'))));
+  document.body.append(overlay);
+}
+async function openAIOrder(){
+  const chat=S.open,c=conv(chat);if(!c)return;
+  const requestID=uuid();
+  const layer=h('div',{class:'overlay viewer filelayer'});
+  const body=h('div',{class:'ordersbody full'});
+  layer.append(h('div',{class:'pickhead'},h('b',null,'AI สร้างออเดอร์ · '+(c.customer||'ลูกค้า')),closeBtn(()=>layer.remove(),true)),body);
+  document.body.append(layer);
+  let catalog;
+  async function load(){
+    body.replaceChildren(h('div',{class:'empty'},h('div',{class:'spin'}),'AI กำลังอ่านแชทและสรุปออเดอร์…'));
+    let p;
+    try{
+      catalog=catalog||await rpc('inbox_draft_catalog',{});
+      p=await api('/v1/ai/order',{id:chat,catalog:catalog.map(z=>({id:String(z.id).toLowerCase(),product:z.product,size:z.size,price:Number(z.price)}))});
+    }catch(e){body.replaceChildren(h('div',{class:'note err'},e.message),h('button',{type:'button',class:'primary',onclick:load},'ลองอีกครั้ง'));return}
+    show(p);
+  }
+  function show(p){
+    const byId=id=>catalog.find(z=>String(z.id).toLowerCase()===String(id||'').toLowerCase());
+    const lines=(p.items||[]).filter(i=>i.size_id&&byId(i.size_id)).map(i=>{const z=byId(i.size_id);return {z,quantity:i.quantity}});
+    const customs=(p.items||[]).filter(i=>!i.size_id||!byId(i.size_id));
+    const note=(()=>{const cs=customs.map(i=>i.product+' '+i.size+' × '+i.quantity);const n=p.note||'';
+      return cs.length?(n?n+'\n':'')+'ขนาดพิเศษที่ลูกค้าขอ (ใส่ราคาก่อน): '+cs.join(', '):n})();
+    const needed=p.neededDate&&/^\d{4}-\d{2}-\d{2}$/.test(p.neededDate)?p.neededDate:null;
+    const blockers=[];
+    if(!lines.length)blockers.push('ยังไม่มีสินค้าจากตารางสินค้า');
+    if(!needed)blockers.push('ยังไม่รู้วันที่ลูกค้าต้องใช้งาน');
+    if(customs.length)blockers.push('มีขนาดพิเศษที่ต้องใส่ราคาเอง');
+    const err=h('div',{class:'note err',style:'display:none'});
+    const go=h('button',{type:'button',class:'primary',disabled:!!blockers.length},'คอนเฟิร์ม สร้างออเดอร์');
+    const edit=h('button',{type:'button',class:'sumbtn'},'แก้ไขก่อนสร้าง');
+    edit.onclick=()=>{
+      // fill the usual draft form (kept per chat on this phone) and open it
+      try{localStorage.setItem('standbyy.draft.'+chat,JSON.stringify({lines:lines.map(l=>({label:l.z.product+' '+l.z.size,price:Number(l.z.price),quantity:l.quantity,payload:{size_id:l.z.id,quantity:l.quantity}})),
+        needed:needed||'',ship:SHIP_TH[p.shipping]?p.shipping:'pending',note:note.slice(0,2000),dType:'none',dVal:'',dReason:''}))}catch(e){}
+      layer.remove();openDraftOrder()};
+    go.onclick=async()=>{
+      if(blockers.length)return;err.style.display='none';go.disabled=edit.disabled=true;go.textContent='กำลังสร้าง…';
+      try{
+        if(!await ensureShiftAndChat(chat,'ต้องเข้าเวรและเป็นผู้ดูแลแชทนี้ก่อนจึงสร้างออเดอร์ได้'))return;
+        const d=await rpc('inbox_create_order_draft',{p_id:requestID,p_conversation:chat,p_needed:needed,p_shipping:SHIP_TH[p.shipping]?p.shipping:'pending',
+          p_items:lines.map(l=>({size_id:l.z.id,quantity:l.quantity})),p_note:note.slice(0,2000)});
+        layer.remove();toast('สร้างออเดอร์ร่าง '+d.order_no+' แล้ว');openChatOrders();
+      }catch(e){err.textContent=e.message;err.style.display=''}
+      finally{go.disabled=!!blockers.length;edit.disabled=false;go.textContent='คอนเฟิร์ม สร้างออเดอร์'}
+    };
+    const itemRows=[...lines.map(l=>h('div',{class:'item'},h('span',null,l.z.product+' · '+l.z.size+' × '+l.quantity),h('b',null,baht(Number(l.z.price)*l.quantity)))),
+      ...customs.map(i=>h('div',{class:'item'},h('span',null,i.product+' · '+i.size+' (ขนาดพิเศษ) × '+i.quantity),h('span',{class:'warntext'},'ใส่ราคาเอง')))];
+    body.replaceChildren(...[
+      p.summary?h('div',{class:'ocard'},h('div',null,p.summary)):null,
+      h('div',{class:'ocard'},h('b',null,'รายการสินค้า'),...(itemRows.length?itemRows:[h('div',{class:'meta'},'AI ไม่พบสินค้าที่ลูกค้าสั่ง')]),
+        lines.length?h('div',{class:'meta'},'ราคาก่อนส่วนลด ระบบคำนวณส่วนลดตามจำนวนเมื่อบันทึก'):null),
+      h('div',{class:'ocard'},h('b',null,'วันใช้งานและการจัดส่ง'),
+        h('div',{class:'kv'},h('span',null,'วันที่ลูกค้าต้องใช้งาน'),h('b',{class:needed?'':'warntext'},needed?docDate(needed):'ยังไม่ระบุ')),
+        h('div',{class:'kv'},h('span',null,'รับสินค้า'),h('b',null,SHIP_TH[p.shipping]||'รอคอนเฟิร์ม'))),
+      p.note?h('div',{class:'ocard'},h('b',null,'โน้ตออเดอร์'),h('div',{style:'white-space:pre-wrap'},p.note)):null,
+      (p.missing||[]).length?h('div',{class:'ocard'},h('b',null,'ควรถามลูกค้าเพิ่ม'),h('ul',{class:'bullets'},p.missing.map(m=>h('li',null,m)))):null,
+      h('div',{class:'meta'},'AI อาจสรุปผิดได้ ตรวจรายการก่อนคอนเฟิร์ม ออเดอร์จะถูกสร้างเป็นออเดอร์ร่าง'),
+      blockers.length?h('div',{class:'meta warntext'},blockers.join(' • ')+' กด แก้ไขก่อนสร้าง'):null,
+      err,go,edit].filter(Boolean));
+  }
+  load();
+}
+
+// ---- สถานะออเดอร์ (GET /v1/orders/watch): what the AI found the shop still owes each customer, plus orders due or late.
+const WATCH_STAGES=[
+  {k:'not_created',short:'ยังไม่สร้างออเดอร์',title:'สั่งแล้วแต่ยังไม่สร้างออเดอร์',todo:'สร้างออเดอร์จากแชท',color:'#c46a00',
+    when:['ลูกค้าคอนเฟิร์มสั่ง ส่งสลิป หรือบอกว่าโอนแล้ว','หรือแอดมินส่ง artwork หรือรับปากวันออกแบบ ผลิต หรือส่งของ','หรือ AI เจองานกลุ่มอื่น (รอส่งแบบ โอนแล้ว ส่งแล้ว) ในแชทที่ยังไม่มีออเดอร์','และแชทนี้ยังไม่มีออเดอร์ที่ยังไม่ปิดผูกอยู่ (แสดงแชทละรายการ)'],
+    not:['ลูกค้าแค่ถามราคาหรือยังตัดสินใจไม่ได้','แชทมีออเดอร์ผูกอยู่แล้ว แม้สถานะยังเป็น "ยังไม่สั่งงาน"'],leaves:'สร้างออเดอร์หรือผูกออเดอร์กับแชทนี้'},
+  {k:'waiting_design',short:'รอส่งหรือแก้แบบ',title:'รอส่งแบบหรือแก้แบบ',todo:'ส่งแบบให้ลูกค้า',color:'#7b3fb5',
+    when:['ลูกค้าแจ้งความต้องการหรือส่งรูปให้ออกแบบแล้ว','แอดมินรับปากว่าจะส่งหรืออัปเดตแบบ หรือลูกค้าขอแก้แบบ','แต่หลังจากนั้นร้านยังไม่ได้ส่งรูปแบบในแชท'],
+    not:['ร้านส่งรูปหลังคำขอแล้ว (ถือว่าส่งแบบแล้ว)','แชทที่ยังไม่มีออเดอร์ (อยู่ในกลุ่มยังไม่สร้างออเดอร์)'],leaves:'อัปโหลดแบบใหม่ในออเดอร์ หรือเลื่อนสถานะเลยขั้นออกแบบ'},
+  {k:'waiting_confirm',short:'รอลูกค้าคอนเฟิร์มแบบ',title:'รอลูกค้าคอนเฟิร์มแบบ',todo:'ทวงถามลูกค้าให้คอนเฟิร์มแบบ',color:'#1f6fd1',
+    when:['ร้านส่งแบบให้ลูกค้าดูแล้ว','แต่ลูกค้ายังไม่ได้คอนเฟิร์มแบบในแชท'],not:['แชทที่ยังไม่มีออเดอร์ (อยู่ในกลุ่มยังไม่สร้างออเดอร์)'],leaves:'เลื่อนสถานะออเดอร์เลยขั้นออกแบบ (อนุมัติแบบแล้ว)'},
+  {k:'slip_unrecorded',short:'โอนแล้ว ยังไม่บันทึก',title:'โอนแล้วแต่ยังไม่บันทึกชำระ',todo:'บันทึกชำระในออเดอร์',color:'#2e7d32',
+    when:['ร้านตอบรับยอด เช่น "ได้รับยอดแล้ว" "ยอดเข้าแล้ว"','หรือลูกค้าบอกว่าโอนแล้ว ส่งสลิปแล้ว','หรือลูกค้าส่งรูปหลังร้านส่งยอด แล้วร้านตอบต่อเหมือนได้รับเงิน','และออเดอร์ยังไม่ได้บันทึกว่าชำระครบ'],
+    not:['ลูกค้าบอกว่าจะโอน หรือขอโอนทีหลัง','ร้านแค่ส่งยอดหรือขอให้โอน','แชทที่ยังไม่มีออเดอร์ (อยู่ในกลุ่มยังไม่สร้างออเดอร์)'],leaves:'บันทึกชำระครบในออเดอร์'},
+  {k:'shipped_unclosed',short:'ส่งแล้ว ยังไม่ปิดงาน',title:'ส่งแล้วแต่ยังไม่ปิดงาน',todo:'เปลี่ยนสถานะเป็นส่งแล้ว',color:'#00897b',
+    when:['ร้านบอกว่าเรียกรถแล้ว ส่งงานแล้ว หรือส่งเรียบร้อย','มีลิงก์ติดตาม Lalamove หรือ Grab บิล หรือเลขพัสดุ','หรือลูกค้าบอกว่ามารับแล้วหรือได้รับของแล้ว','แต่ออเดอร์ยังไม่เป็น "ส่งแล้ว" หรือ "เสร็จ"'],
+    not:['ร้านรับปากว่าจะส่งวันไหน แต่ยังไม่ได้ส่ง','งานพร้อมแล้วรอเรียกรถ หรือนัดรับ','แชทที่ยังไม่มีออเดอร์ (อยู่ในกลุ่มยังไม่สร้างออเดอร์)'],leaves:'เปลี่ยนสถานะออเดอร์เป็นส่งแล้ว'},
+  {k:'late',short:'ใกล้หรือเลยวันส่ง',title:'ใกล้หรือเลยวันส่ง',todo:'เช็กคิวหรือแจ้งลูกค้า',color:'#c62828',
+    when:['ออเดอร์ที่ยังไม่ได้ส่ง (คอนเฟิร์มแล้วจนถึงพร้อมส่ง)','มีกำหนดส่งพรุ่งนี้ วันนี้ หรือเลยมาแล้วไม่เกิน 14 วัน','ดูจากข้อมูลออเดอร์โดยตรง ไม่ได้ใช้ AI'],
+    not:['ออเดอร์ที่เลยกำหนดส่งเกิน 14 วัน (แสดงเป็นจำนวนท้ายรายการ)'],leaves:'เปลี่ยนสถานะเป็นส่งแล้ว หรือแก้วันกำหนดส่ง'}];
+const WATCH_NOTE=[['shipped หรือ done','ส่งแล้วหรือเสร็จ'],['shipped/done','ส่งแล้วหรือเสร็จ'],['ready_to_ship','พร้อมส่ง'],['in_production','กำลังผลิต'],['design_approved','อนุมัติแบบแล้ว'],
+  ['designing','กำลังออกแบบ'],['confirmed','คอนเฟิร์มแล้ว'],['inquiry','ยังไม่สั่งงาน'],['shipped','ส่งแล้ว'],['done','เสร็จ'],['unpaid','ยังไม่ชำระ'],['deposit','มัดจำแล้ว'],['paid','ชำระครบ'],['payment','การชำระเงิน'],['status','สถานะ']];
+const watchNote=s=>WATCH_NOTE.reduce((a,[en,th])=>a.replace(new RegExp(en.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&'),'gi'),th),String(s||''));
+const PAY_TH={paid:'ชำระครบ',deposit:'มัดจำแล้ว',unpaid:'ยังไม่ชำระ'};
+const thaiTime=sec=>new Date(sec*1000).toLocaleString('th-TH',{timeZone:tz,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+function openWatch(){
+  S.ph='watch';
+  const st={page:null,filter:null,loading:false,reading:false,readCount:0,error:'',note:''};
+  const box=h('div',{class:'ordersbody full watch'});
+  const reload=h('button',{type:'button','aria-label':'โหลดใหม่',onclick:()=>load()},'↻');
+  root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'สถานะออเดอร์',h('small',null,'AI อ่านแชท')),reload),menuTabs('more'),box);
+  pullRefresh(box,()=>load());
+  const mine=()=>S.ph==='watch';
+  const count=(k,p)=>k==='late'?p.late.length:p.rows.filter(r=>r.stage===k).length;
+  function draw(){
+    if(!mine())return;const p=st.page;
+    const readBtn=h('button',{type:'button',class:'primary',disabled:!st.reading&&(!p||!p.waiting)},
+      st.reading?'กำลังอ่านแชท '+st.readCount+' …':'✨ ให้ AI อ่านแชท'+(p&&p.waiting?' ('+p.waiting+')':''));
+    readBtn.onclick=()=>{if(!st.reading)readChats()};
+    const nodes=[h('div',{class:'meta'},'AI อ่านแชทแล้วบอกว่าร้านยังค้างอะไรลูกค้า ตรวจหลักฐานแล้วทำต่อในแชท รายการจะหายเองเมื่อออเดอร์อัปเดตแล้ว')];
+    if(p){const r=p.read;const parts=['อ่านแล้ว '+r.chats+' แชท'];if(r.last_at)parts.push('ล่าสุด '+thaiTime(r.last_at));parts.push('ค่า AI รวม ฿'+Number(r.cost_thb||0).toFixed(2));
+      if(p.waiting>0)parts.push('รออ่าน '+p.waiting+' แชท');nodes.push(h('div',{class:'meta'},parts.join(' · ')))}
+    nodes.push(readBtn);
+    if(p&&!p.waiting&&!st.reading)nodes.push(h('div',{class:'meta'},'อ่านแชทครบแล้ว จะมีแชทให้อ่านอีกเมื่อมีข้อความใหม่'));
+    if(p){
+      const tile=(k,t,color,n)=>{const on=st.filter===k;const b=h('button',{type:'button',class:'wtile'+(on?' on':''),style:'--c:'+color,'aria-pressed':on?'true':'false',
+        onclick:()=>{st.filter=on?null:k;draw()}},h('span',null,t),h('b',null,String(n)));return b};
+      nodes.push(h('div',{class:'wtiles'},tile(null,'ทั้งหมด','var(--brand)',p.rows.length+p.late.length),...WATCH_STAGES.map(s=>tile(s.k,s.short,s.color,count(s.k,p)))));
+      if(st.filter){const s=WATCH_STAGES.find(x=>x.k===st.filter);
+        nodes.push(h('details',{class:'wrule',style:'--c:'+s.color},h('summary',null,'เงื่อนไข: '+s.title),
+          h('div',{class:'meta'},'เข้ากลุ่มนี้เมื่อ'),h('ul',{class:'bullets'},s.when.map(x=>h('li',null,x))),
+          h('div',{class:'meta'},'ไม่นับ'),h('ul',{class:'bullets'},s.not.map(x=>h('li',null,x))),
+          h('div',{class:'meta'},'หายจากรายการเมื่อ: '+s.leaves),
+          s.k!=='late'?h('div',{class:'meta'},'หลักฐานในการ์ดคือข้อความจริงจากแชทที่ AI ใช้ตัดสิน ถ้าไม่ถูกต้องกด "ไม่ใช่"'):null))}
+    }
+    if(st.error)nodes.push(h('div',{class:'note err'},st.error));
+    if(st.note)nodes.push(h('div',{class:'meta'},st.note));
+    if(!p&&st.loading)nodes.push(...skel(4));
+    if(p){
+      const rows=p.rows.filter(r=>!st.filter||st.filter===r.stage),late=!st.filter||st.filter==='late'?p.late:[];
+      if(!rows.length&&!late.length)nodes.push(h('div',{class:'empty'},p.read.chats===0?'ยังไม่ได้ให้ AI อ่านแชท กด "ให้ AI อ่านแชท" ด้านบน':'ไม่มีงานค้างในกลุ่มนี้'));
+      rows.forEach(r=>{const s=WATCH_STAGES.find(x=>x.k===r.stage)||WATCH_STAGES[0];
+        const no=h('button',{type:'button',class:'sumbtn small'},'ไม่ใช่');
+        no.onclick=async()=>{if(!confirm('AI อ่านผิด ซ่อนรายการนี้? (จะกลับมาถ้ามีข้อความใหม่ที่เข้าข่าย)'))return;no.disabled=true;
+          try{await api('/v1/orders/watch/dismiss',{conversation_id:r.conversation_id,stage:r.stage});await load()}catch(e){st.error=e.message;no.disabled=false;draw()}};
+        nodes.push(h('div',{class:'wcard',style:'--c:'+s.color},
+          h('div',{class:'whead'},h('b',null,r.name||'ลูกค้า'),h('span',{class:'wtag'},s.short),h('small',null,thaiTime(r.evidence_at))),
+          r.order_no?h('div',{class:'meta'},[r.order_no,r.order_status_label,PAY_TH[r.payment_status]].filter(Boolean).join(' · ')):null,
+          h('div',{class:'wquote'},'“'+r.evidence+'”'),
+          r.note?h('div',{class:'meta'},watchNote(r.note)):null,
+          h('div',{class:'wfoot'},h('span',{class:'wtodo'},'ต้องทำ: '+s.todo),h('span',{class:'wbtns'},no,h('button',{type:'button',class:'sumbtn small go',onclick:()=>goWatchChat(r.conversation_id)},'เปิดแชท')))))});
+      late.forEach(l=>{const s=WATCH_STAGES[5];
+        nodes.push(h('div',{class:'wcard',style:'--c:'+s.color},
+          h('div',{class:'whead'},h('b',null,l.name||l.order_no),h('span',{class:'wtag'},s.short),h('small',{class:'wlate'},l.days_late>0?'เลยวันส่ง '+l.days_late+' วัน':l.days_late===0?'ส่งวันนี้':'ส่งพรุ่งนี้')),
+          h('div',{class:'meta'},[l.order_no,l.order_status_label,PAY_TH[l.payment_status]].filter(Boolean).join(' · ')),
+          h('div',{class:'wfoot'},h('span',{class:'wtodo'},'ต้องทำ: '+s.todo+' · กำหนดส่ง '+shortDay(l.ship_by)),
+            l.conversation_id?h('button',{type:'button',class:'sumbtn small go',onclick:()=>goWatchChat(l.conversation_id)},'เปิดแชท'):null)))});
+      if(p.late_older>0&&(!st.filter||st.filter==='late'))nodes.push(h('div',{class:'meta'},'ยังมีออเดอร์อีก '+p.late_older+' ออเดอร์ที่เลยวันส่งเกิน 14 วันแต่ยังไม่ปิด ส่วนใหญ่น่าจะส่งไปแล้ว ปิดได้ที่หน้าออเดอร์'));
+    }
+    reload.disabled=st.loading||st.reading;
+    box.replaceChildren(...nodes.filter(Boolean));
+  }
+  async function load(){
+    st.loading=true;draw();
+    try{const p=await apiGet('/v1/orders/watch');if(!mine())return;st.page=p;st.error=''}catch(e){if(mine())st.error=e.message}
+    st.loading=false;draw();
+  }
+  // Reads chats 16 at a time until none are waiting, a round reads nothing, or the page closes.
+  async function readChats(){
+    st.reading=true;st.readCount=0;st.error='';st.note='';draw();let failed=0;
+    try{
+      for(let i=0;i<60&&mine();i++){
+        const p=await api('/v1/orders/watch/scan',{});if(!mine())return;
+        st.page=p;if(p.error){st.error=p.error;return}
+        st.readCount+=p.scanned||0;failed+=p.failed||0;draw();
+        if(!p.waiting||!p.scanned)break;
+      }
+      st.note='อ่านแล้ว '+st.readCount+' แชท'+(failed?' · อ่านไม่สำเร็จ '+failed+' แชท จะลองใหม่ครั้งหน้า':'');
+    }catch(e){st.error=e.message}
+    finally{st.reading=false;draw()}
+  }
+  load();
+}
+function goWatchChat(id){
+  if(!conv(id)){toast('ไม่พบแชทนี้ในแอป ลองดึงรายการใหม่');return}
+  goSection('inbox');openChat(id);
 }
 
 // ---- orders linked to this chat
