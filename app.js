@@ -97,6 +97,7 @@ const ICONS={
  gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',send:'<path d="M4.5 12L20 4.5 14 20l-2.8-6.2z"/><path d="M11.2 13.8L20 4.5"/>',
  camera:'<path d="M4 8h3.2l1.8-2.8h6l1.8 2.8H20v11H4z"/><circle cx="12" cy="13" r="3.5"/>',bolt:'<path d="M13 2.5L5 14h6l-1 7.5 8-11.5h-6z"/>',
+ wand:'<path d="M4 20L15 9"/><path d="M14 4v3M12.5 5.5h3M19 8v2M18 9h2M18 14v3M16.5 15.5h3"/><path d="M13 7l4 4"/>',
  sparkle:'<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
  close:'<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
  bell:'<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 004 0"/>',logout:'<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>'};
@@ -469,7 +470,8 @@ function buildChat(){
       (c.id||'').startsWith('line:')?item('file','ส่งไฟล์ (PDF, Word, Excel, AI ฯลฯ)',()=>{if(!S.sending)docs.click()}):null,
       item('image','คลังผลงานและตารางราคา',()=>openPortfolio(true)),
       item('bolt','ข้อความด่วน',openQuick),
-      item('sparkle','ร่างคำตอบด้วย AI',askAI)));
+      item('sparkle','ร่างคำตอบด้วย AI',askAI),
+      item('wand','AI Tool สร้างรูป',openAITool)));
     document.body.append(overlay);
   }},icon('plus'));
   const comp=h('div',{class:'composer'},plus,file,docs,ta,send);
@@ -741,6 +743,7 @@ function msgMenu(m,canQuote){
   const addr=loc?[loc.title,loc.address].filter(Boolean).join(' '):text;
   if(S.open&&addr)items.push(item('บันทึกที่อยู่จัดส่ง',()=>saveShipFromMsg(S.open,addr,false)));
   if(S.open&&text)items.push(item('บันทึกแทรคกิ้ง',()=>saveShipFromMsg(S.open,text,true)));
+  if(S.open&&(m.kind==='image'||m.kind==='line_image')&&(m.media_id||/^https:\/\//.test(m.body||'')))items.push(item('ส่งไป AI Tool',()=>sendPicToAI(m)));
   if(text)items.push(item('คัดลอกข้อความ',()=>{try{navigator.clipboard.writeText(text).then(()=>toast('คัดลอกแล้ว'))}catch(e){toast('คัดลอกไม่ได้')}}));
   if(!items.length)return;
   overlay.append(h('div',{class:'sheet'},sheetHead('ข้อความ',()=>overlay.remove()),h('div',{class:'quote'},snippetOf(m)),...items));
@@ -2728,6 +2731,130 @@ function openWatch(){
 function goWatchChat(id){
   if(!conv(id)){toast('ไม่พบแชทนี้ในแอป ลองดึงรายการใหม่');return}
   goSection('inbox');openChat(id);
+}
+// ---- AI Tool (POST /v1/ai/image, migration 097): pictures in (from the phone or from the chat), a prompt (typed or from
+// the team's shared presets), and the pictures the AI made. Like the Mac app, results stay on this phone only (IndexedDB,
+// one list per chat).
+const AI_MAX_INPUTS=4;
+const aiDB=(()=>{let p=null;return ()=>p||(p=new Promise((res,rej)=>{
+  const r=indexedDB.open('standbyy-ai',1);
+  r.onupgradeneeded=()=>{const s=r.result.createObjectStore('images',{keyPath:'id'});s.createIndex('chat','chat')};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>{p=null;rej(new Error('เปิดที่เก็บรูปในเครื่องไม่ได้'))};
+}))})();
+async function aiStore(mode,fn){const db=await aiDB();return new Promise((res,rej)=>{const tx=db.transaction('images',mode);const out=fn(tx.objectStore('images'));
+  tx.oncomplete=()=>res(out&&'result' in out?out.result:undefined);tx.onerror=tx.onabort=()=>rej(tx.error||new Error('บันทึกรูปในเครื่องไม่สำเร็จ'))})}
+const aiList=chat=>aiStore('readonly',s=>s.index('chat').getAll(chat)).then(l=>(l||[]).sort((a,b)=>b.created-a.created));
+const aiSave=rec=>aiStore('readwrite',s=>s.put(rec));
+const aiRemove=id=>aiStore('readwrite',s=>s.delete(id));
+const aiPending=[];
+// JPEG no larger than 1536 px: enough for the AI, small enough to send quickly (same as the Mac app).
+async function aiInputJPEG(blob){
+  let bmp;try{bmp=await createImageBitmap(blob,{imageOrientation:'from-image'})}catch(e){throw new Error('เปิดรูปนี้ไม่ได้ ลองรูปแบบ JPEG หรือ PNG')}
+  const k=Math.min(1,1536/Math.max(bmp.width,bmp.height)),w=Math.round(bmp.width*k),hh=Math.round(bmp.height*k);
+  const cv=document.createElement('canvas');cv.width=w;cv.height=hh;const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,w,hh);c.drawImage(bmp,0,0,w,hh);
+  return new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error('แปลงรูปไม่สำเร็จ')),'image/jpeg',0.85));
+}
+// Long generation: up to 170 s like the Mac app (the normal request timeout is far shorter).
+function aiImageRequest(prompt,images){return authed(async()=>{
+  const json=JSON.stringify({prompt,images});
+  const r=await timedFetch(API+'/v1/ai/image',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+S.session.token},body:json,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'},170000);
+  let d=null;try{d=JSON.parse(r.text)}catch(e){}
+  if(!r.ok)throw new ApiError(r.status,r.status===0?'AI ใช้เวลานานเกินไป ลองอีกครั้ง':(d&&(d.message||d.error))||('ผิดพลาด ('+r.status+')'));
+  return d})}
+function b64Blob(b64,type){const s=atob(b64),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return new Blob([a],{type})}
+// From a chat picture's menu: the picture becomes an input of the AI Tool for this chat.
+async function sendPicToAI(m){
+  try{const src=m.media_id?await loadPic(m.id):m.body;const blob=await (await fetch(src,{referrerPolicy:'no-referrer'})).blob();aiPending.push(blob);openAITool()}
+  catch(e){toast('ส่งรูปไป AI Tool ไม่ได้: '+e.message)}
+}
+async function openAITool(){
+  const chat=S.open,c=conv(chat);if(!c)return;
+  const st={inputs:[],prompt:'',presets:[],results:[],running:false,error:''};
+  const urls=new Set();const url=b=>{const u=URL.createObjectURL(b);urls.add(u);return u};
+  const close=()=>{layer.remove();urls.forEach(u=>URL.revokeObjectURL(u))};
+  const layer=h('div',{class:'overlay viewer filelayer'});
+  const grid=h('div',{class:'aigrid'}),status=h('div');
+  const body=h('div',{class:'ordersbody full aibody'},status,grid);
+  const chips=h('div',{class:'aichips'}),thumbs=h('div',{class:'aithumbs'}),count=h('small',{class:'meta'});
+  const ta=h('textarea',{rows:2,maxlength:'4000',placeholder:'พิมพ์คำสั่ง หรือเลือกชุดคำสั่งด้านบน',oninput:()=>{st.prompt=ta.value;drawSend()}});
+  const pick=h('input',{type:'file',accept:'image/*',multiple:true,style:'display:none',onchange:async()=>{for(const f of pick.files)await addInput(f);pick.value=''}});
+  const addBtn=h('button',{type:'button',class:'aiadd','aria-label':'เพิ่มรูป',onclick:()=>pick.click()},'＋');
+  const sendBtn=h('button',{type:'button',class:'aisend','aria-label':'ส่งให้ AI สร้างรูป',onclick:()=>send()},'↑');
+  const editBtn=h('button',{type:'button',class:'linkbtn','aria-label':'แก้ไขชุดคำสั่ง',onclick:()=>editPresets()},'แก้ไข');
+  const composer=h('div',{class:'aicomposer'},h('div',{class:'aipresets'},chips,editBtn),
+    h('div',{class:'aibox'},thumbs,ta,h('div',{class:'airow'},addBtn,count,sendBtn),pick),
+    h('div',{class:'meta'},'ใช้ OpenAI สร้างรูป มีค่าใช้จ่ายต่อรูป (ร้านใช้ได้ 60 รูปต่อวัน) รูปที่ได้เก็บไว้เฉพาะเครื่องนี้'));
+  layer.append(h('div',{class:'pickhead'},h('b',null,'AI Tool · '+(c.customer||'ลูกค้า')),closeBtn(close,true)),body,composer);
+  document.body.append(layer);
+  const drawSend=()=>{const ok=!st.running&&!!st.prompt.trim();sendBtn.disabled=!ok;sendBtn.textContent=st.running?'…':'↑';
+    addBtn.disabled=st.inputs.length>=AI_MAX_INPUTS||st.running;count.textContent=st.inputs.length?st.inputs.length+'/'+AI_MAX_INPUTS+' รูป':'ไม่มีรูป: AI วาดใหม่จากคำสั่ง'};
+  function drawInputs(){thumbs.replaceChildren(...st.inputs.map((b,i)=>{const u=url(b);
+    return h('div',{class:'aithumb'},h('img',{src:u,alt:'รูปที่ใส่ให้ AI',onclick:()=>viewPic(u)}),h('button',{type:'button',class:'aix','aria-label':'เอารูปออก',onclick:()=>{st.inputs.splice(i,1);drawInputs()}},'×'))}));
+    thumbs.style.display=st.inputs.length?'':'none';drawSend()}
+  async function addInput(blob){
+    if(st.inputs.length>=AI_MAX_INPUTS){toast('ใส่รูปได้สูงสุด '+AI_MAX_INPUTS+' รูป');return}
+    try{st.inputs.push(await aiInputJPEG(blob));drawInputs()}catch(e){toast(e.message)}
+  }
+  function drawChips(){chips.replaceChildren(...st.presets.map(p=>h('button',{type:'button',class:'fchip',title:p.prompt,onclick:()=>{st.prompt=ta.value=p.prompt;drawSend();ta.focus()}},p.name)))}
+  function drawStatus(){status.replaceChildren(...[
+    st.running?h('div',{class:'meta aibusy'},h('div',{class:'spin'}),'AI กำลังสร้างรูป อาจใช้เวลา 30–90 วินาที…'):null,
+    st.error?h('div',{class:'note err'},st.error):null,
+    !st.results.length&&!st.running?h('div',{class:'empty'},h('b',null,'ยังไม่มีรูปที่สร้างในแชทนี้'),h('div',{class:'meta'},'ใส่รูป (เพิ่มจากเครื่อง หรือกดค้างที่รูปในแชทแล้วเลือก ส่งไป AI Tool) เลือกชุดคำสั่ง แล้วกดส่ง')):null].filter(Boolean))}
+  async function drawResults(){
+    try{st.results=await aiList(chat)}catch(e){st.error=e.message}
+    drawStatus();
+    grid.replaceChildren(...st.results.map(r=>{const u=url(r.blob);
+      const t=new Date(r.created).toLocaleTimeString('th-TH',{timeZone:tz,hour:'2-digit',minute:'2-digit'});
+      return h('div',{class:'airesult'},h('img',{src:u,alt:r.prompt,onclick:()=>viewPic(u)}),
+        h('div',{class:'airesfoot'},h('small',null,t),h('button',{type:'button',class:'linkbtn','aria-label':'ตัวเลือกรูปนี้',onclick:()=>resultMenu(r)},'•••')))}));
+  }
+  function resultMenu(r){
+    const ov=h('div',{class:'overlay',style:'z-index:60',onclick:e=>{if(e.target===ov)ov.remove()}});
+    const item=(t,fn,cls)=>h('button',{type:'button',class:'menuitem'+(cls?' '+cls:''),onclick:()=>{ov.remove();fn()}},t);
+    ov.append(h('div',{class:'sheet'},sheetHead('รูปจาก AI',()=>ov.remove()),h('div',{class:'quote'},r.prompt),
+      item('แชร์ / บันทึกรูป',()=>fileSheet({file_name:'AI-'+(c.customer||'chat').replace(/[\/\\:*?"<>|]/g,'-')+'-'+r.id+'.png'},r.blob)),
+      /^line:/.test(chat)?item('ส่งรูปนี้ให้ลูกค้าในแชท',()=>{close();askSendImage(r.blob)}):null,
+      item('ใช้เป็นรูปใส่ AI',()=>addInput(r.blob)),
+      item('ใช้คำสั่งนี้อีกครั้ง',()=>{st.prompt=ta.value=r.prompt;drawSend()}),
+      item('ลบรูปนี้',async()=>{if(!confirm('ลบรูปนี้ออกจากเครื่อง?'))return;try{await aiRemove(r.id)}catch(e){toast(e.message)}drawResults()},'danger')));
+    document.body.append(ov);
+  }
+  async function send(){
+    const text=st.prompt.trim();if(st.running||!text)return;
+    st.running=true;st.error='';drawSend();drawStatus();
+    try{
+      const images=await Promise.all(st.inputs.map(blobB64));
+      const res=await aiImageRequest(text,images);
+      const made=(res&&res.images)||[];
+      if(!made.length)throw new Error('AI ไม่ได้ส่งรูปกลับมา ลองอีกครั้ง');
+      for(const b64 of made){const id=uuid().slice(0,8)+'-'+Date.now();await aiSave({id,chat,prompt:text,created:Date.now(),blob:b64Blob(b64,'image/png')})}
+      toast('สร้างรูปแล้ว');
+    }catch(e){st.error=e.message}
+    finally{st.running=false;drawSend();drawResults()}
+  }
+  function editPresets(){
+    const list=st.presets.map(p=>({...p}));
+    const box=h('div',{class:'ordersbody'});const err=h('div',{class:'note err',style:'display:none'});
+    const draw=()=>box.replaceChildren(...list.map((p,i)=>{
+      const n=h('input',{type:'text',maxlength:'60',placeholder:'ชื่อปุ่ม',value:p.name,oninput:e=>p.name=e.target.value});
+      const t=h('textarea',{rows:3,placeholder:'คำสั่งที่จะใส่ในช่องพิมพ์',oninput:e=>p.prompt=e.target.value});t.value=p.prompt;
+      return h('div',{class:'ocard'},h('div',{class:'irow'},n,h('button',{type:'button',class:'linkbtn danger',onclick:()=>{list.splice(i,1);draw()}},'ลบ')),t)}),
+      h('button',{type:'button',class:'sumbtn',disabled:list.length>=40,onclick:()=>{list.push({id:'p'+uuid().slice(0,8),name:'ชุดคำสั่งใหม่',prompt:''});draw()}},'＋ เพิ่มชุดคำสั่ง'));
+    const save=h('button',{type:'button',class:'go'},'บันทึก'),cancel=h('button',{type:'button'},'ยกเลิก');
+    const ov=h('div',{class:'overlay',style:'z-index:60'},h('div',{class:'sheet tall'},h('h2',null,'ชุดคำสั่ง AI Tool'),h('div',{class:'meta'},'ใช้ร่วมกันทั้งทีม แก้แล้วทุกเครื่องเห็นเหมือนกัน'),box,err,h('div',{class:'actions'},cancel,save)));
+    cancel.onclick=()=>ov.remove();
+    save.onclick=async()=>{
+      err.style.display='none';
+      if(list.some(p=>!p.name.trim()||!p.prompt.trim())){err.textContent='ทุกชุดคำสั่งต้องมีชื่อและคำสั่ง';err.style.display='';return}
+      save.disabled=true;save.textContent='กำลังบันทึก…';
+      try{st.presets=await rpc('inbox_ai_image_presets_save',{p_presets:list.map(p=>({id:p.id,name:p.name.trim(),prompt:p.prompt.trim()}))})||[];drawChips();ov.remove();toast('บันทึกชุดคำสั่งแล้ว')}
+      catch(e){err.textContent=e.message;err.style.display='';save.disabled=false;save.textContent='บันทึก'}
+    };
+    draw();document.body.append(ov);
+  }
+  drawInputs();drawResults();
+  while(aiPending.length)await addInput(aiPending.shift());
+  try{st.presets=await rpc('inbox_ai_image_presets',{})||[];drawChips()}catch(e){}
 }
 
 // ---- orders linked to this chat

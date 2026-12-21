@@ -444,3 +444,24 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 .wquote{background:rgba(127,127,127,.1);border-radius:8px;padding:8px 10px;font-size:14px;white-space:pre-wrap;user-select:text}
 .wfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .wtodo{color:var(--c);font-weight:600;font-size:14px}.wbtns{display:flex;gap:6px}
+/* AI Tool */
+.filelayer .aibody{flex:1;min-height:0;background:var(--surface)}
+.aigrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(105px,1fr));gap:10px}
+.airesult img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;display:block;background:rgba(127,127,127,.15)}
+.airesfoot{display:flex;justify-content:space-between;align-items:center;padding:2px 2px 0}.airesfoot small{color:var(--muted)}
+.airesfoot .linkbtn{padding:4px 8px;min-height:32px}
+.aibusy{display:flex;align-items:center;gap:10px}.aibusy .spin{margin:0;flex-shrink:0}
+.aicomposer{flex-shrink:0;padding:8px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line,rgba(127,127,127,.2));display:flex;flex-direction:column;gap:6px;background:var(--surface)}
+.aipresets{display:flex;align-items:center;gap:6px}
+.aichips{display:flex;gap:6px;overflow-x:auto;flex:1;scrollbar-width:none}.aichips::-webkit-scrollbar{display:none}
+.aichips .fchip{white-space:nowrap;flex-shrink:0}
+.aibox{border:1px solid var(--line,rgba(127,127,127,.3));border-radius:16px;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.aibox textarea{border:0;background:transparent;resize:none;padding:4px 0;font-size:16px;color:inherit;outline:none}
+.aithumbs{display:flex;gap:8px;overflow-x:auto}
+.aithumb{position:relative;flex-shrink:0}.aithumb img{width:60px;height:60px;object-fit:cover;border-radius:10px;display:block}
+.aix{position:absolute;top:-4px;right:-4px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:15px;line-height:1;padding:0}
+.airow{display:flex;align-items:center;gap:8px}.airow .meta{flex:1;margin:0}
+.aiadd,.aisend{width:36px;height:36px;border-radius:50%;border:1px solid var(--line,rgba(127,127,127,.3));background:transparent;color:inherit;font-size:20px;font-weight:700;padding:0}
+.aisend{background:var(--brand);color:var(--onbrand);border-color:var(--brand)}
+.aiadd:disabled,.aisend:disabled{opacity:.4}
+.linkbtn.danger,.menuitem.danger{color:#c62828}
