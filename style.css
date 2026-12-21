@@ -375,3 +375,16 @@ body.brandfont .ono,body.brandfont .oamt{font-family:FCMinimalBold,system-ui,san
 /* A send that never got LINE's answer and was replaced by a later send (migration 101). */
 .msg.out .bubble.failed{background:transparent;color:inherit;border:1.5px solid #d64545}
 .bubble.failed .failtag{color:#d64545;font-weight:700}
+/* file send sheet */
+.filelist{display:flex;flex-direction:column;gap:6px;max-height:40dvh;overflow:auto}
+.filerow{display:flex;gap:10px;align-items:center;background:var(--cream);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px}
+.filerow .fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.filerow .fsize{color:var(--muted);font-size:13px;flex-shrink:0}.filerow.sent .fsize{color:var(--accent);font-weight:600}
+.lemoji{width:1.35em;height:1.35em;vertical-align:-.3em;object-fit:contain}
+/* บอทเสนอ */
+.botcard{margin:6px 10px 0;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--tint);display:flex;flex-direction:column;gap:6px;flex-shrink:0;max-height:38dvh;overflow:auto}
+.bothead{display:flex;align-items:center;gap:6px;font-size:13px}.bottag{display:inline-flex;align-items:center;gap:4px;color:var(--accent);font-weight:600}
+.bothead .xbtn{margin:-8px -8px -8px 0}
+.bottext{font-size:14px;white-space:pre-wrap;word-break:break-word;color:var(--ink)}
+.bottext.clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.botcard .primary.small{align-self:flex-end}

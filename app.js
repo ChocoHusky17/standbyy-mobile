@@ -4,7 +4,7 @@ const SB='https://tuherrvhmvajrtwavqmv.supabase.co';
 const API=SB+'/functions/v1/inbox-api';
 const KEY='standbyy.session';
 const root=document.getElementById('app');
-const S={section:'inbox',ph:null,waitOnly:false,ord:null,team:null,teamUnread:0,teamTick:0,session:null,revision:0,state:null,filter:'all',search:'',open:null,chat:null,pollTimer:null,sending:false};
+const S={section:'inbox',ph:null,filters:new Set(),ordStat:null,ord:null,team:null,teamUnread:0,teamTick:0,session:null,revision:0,state:null,filter:'all',search:'',open:null,chat:null,pollTimer:null,sending:false};
 
 // ---- small helpers
 function h(tag,props,...kids){
@@ -88,6 +88,7 @@ let S_failCount=0;
 
 // Line icons (one style, brand colour via currentColor) instead of emoji, which look different on every phone.
 const ICONS={
+ file:'<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><path d="M9 13h6M9 17h4"/>',
  chat:'<path d="M4 5h16v11H9l-5 4z"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/>',
  box:'<path d="M3 7.5l9-4.5 9 4.5-9 4.5z"/><path d="M3 7.5V17l9 4.5 9-4.5V7.5"/><path d="M12 12v9.5"/>',
  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.6-5 6.5-5s5.5 1.5 6.5 5"/><circle cx="17" cy="9" r="2.5"/><path d="M17.2 14.6c2.1.4 3.6 1.9 4.3 4.4"/>',
@@ -195,6 +196,7 @@ async function poll(force){
     const r=await rpc('inbox_poll_summary',{p_revision:force?0:S.revision});
     if(r.state){S.state=r.state;S.revision=r.revision}
     if(S.state&&r.waits)for(const c of S.state.conversations)if(r.waits[c.id]!=null)c.waiting_seconds=r.waits[c.id];
+    loadOrderStatuses();
     if(S.team)updateTeam();else if(S.ord||S.ph){}else if(S.open)updateChat();else{renderList();if(S.teamTick++%3===0)teamPeek()}
     updateTitle();netState(true);notifJump();
   }catch(e){if(e.status!==401){showNetErr(e);netState(false)}}
@@ -247,11 +249,58 @@ function visibleList(){
   const me=S.session.id,q=S.search.trim().toLowerCase();
   return S.state.conversations.filter(c=>{
     if(S.section==='mine'&&c.owner!==me)return false;
-    if(S.waitOnly&&c.status!=='waiting')return false;
+    if(!chatFilterOK(c))return false;
     if(c.status==='closed'&&S.section==='mine')return false;
     if(q&&!((c.customer||'').toLowerCase().includes(q)||((c.messages&&c.messages[0]&&c.messages[0].body)||'').toLowerCase().includes(q)||(S.hits&&S.hits.q===q&&S.hits.ids.has(c.id))))return false;
     return true;
   }).sort((a,b)=>(isPinned(b)-isPinned(a))||((lastMs(b)||0)-(lastMs(a)||0)));
+}
+// Chat filters, same as the Mac app's กรองแชท: chat filters must all hold; order-status filters, any one of them.
+const CHAT_FILTERS=[['waiting','รอแอดมิน'],['overdue','เกิน 15 นาที'],['action','ต้องดำเนินการ'],['pinned','ปักหมุด']];
+const CHAT_ORDER_FILTERS=[['none','ยังไม่มีออเดอร์'],['inquiry','รอคอนเฟิร์ม'],['confirmed','คอนเฟิร์มแล้ว'],['designing','กำลังออกแบบ'],['design_approved','อนุมัติแบบแล้ว'],['in_production','กำลังผลิต'],['ready_to_ship','พร้อมส่ง'],['shipped','ส่งออกแล้ว'],['done','จัดส่งเรียบร้อย'],['cancelled','ยกเลิก']];
+const orderPicked=()=>CHAT_ORDER_FILTERS.filter(([k])=>S.filters.has('o:'+k)).map(([k])=>k);
+function chatFilterOK(c){
+  const f=S.filters,waiting=c.status==='waiting';
+  if(f.has('waiting')&&!waiting)return false;
+  if(f.has('overdue')&&!(waiting&&(c.waiting_seconds||0)>=900))return false;
+  if(f.has('action')&&!c.action_required)return false;
+  if(f.has('pinned')&&!isPinned(c))return false;
+  const picked=orderPicked();if(!picked.length)return true;
+  if(!S.ordStat||!S.ordStat.map)return true; // not loaded yet: the sheet says so
+  const st=S.ordStat.map[c.id]||[];
+  return picked.some(k=>k==='none'?!st.length:st.includes(k));
+}
+// For each chat with linked orders, the statuses those orders are in (migration 120); reloaded at most every 30 s.
+async function loadOrderStatuses(force){
+  if(!orderPicked().length)return;
+  const o=S.ordStat;if(o&&(o.busy||(!force&&Date.now()-o.at<30000)))return;
+  S.ordStat={...(o||{}),busy:true,at:Date.now()};
+  try{S.ordStat={map:await rpc('inbox_conversation_order_statuses',{})||{},at:Date.now(),err:''}}
+  catch(e){S.ordStat={...(o||{}),at:Date.now(),busy:false,err:'โหลดสถานะออเดอร์ไม่สำเร็จ: '+(e.message||'ลองอีกครั้ง')}}
+  if(listEls&&!S.open&&!S.team)fillList();
+  if(S.filterSheet)S.filterSheet();
+}
+function openChatFilters(){
+  const sheet=h('div',{class:'sheet tall'});
+  const ov=h('div',{class:'overlay',style:'z-index:40',onclick:ev=>{if(ev.target===ov)close()}},sheet);
+  function close(){S.filterSheet=null;ov.remove()}
+  function changed(){render();drawFilterBtn();fillList();loadOrderStatuses(true)}
+  const chip=(k,text)=>h('button',{type:'button',class:'fchip'+(S.filters.has(k)?' on':''),'aria-pressed':String(S.filters.has(k)),onclick:()=>{S.filters.has(k)?S.filters.delete(k):S.filters.add(k);changed()}},text);
+  function render(){
+    const err=orderPicked().length&&S.ordStat&&S.ordStat.err;
+    sheet.replaceChildren(sheetHead('กรองแชท',close),
+      h('div',{class:'fsec'},h('div',{class:'flabel'},'แชท'),h('div',{class:'fwrap'},CHAT_FILTERS.map(([k,t])=>chip(k,t)))),
+      h('div',{class:'fsec'},h('div',{class:'flabel'},'สถานะออเดอร์'),h('div',{class:'meta'},'แสดงแชทที่มีออเดอร์ในสถานะที่เลือก ข้อใดข้อหนึ่ง'),
+        h('div',{class:'fwrap'},CHAT_ORDER_FILTERS.map(([k,t])=>chip('o:'+k,t))),
+        err?h('div',{class:'note err'},err):orderPicked().length&&!(S.ordStat&&S.ordStat.map)?h('div',{class:'meta'},'กำลังโหลดสถานะออเดอร์…'):null),
+      h('div',{class:'actions'},h('button',{type:'button',onclick:()=>{S.filters.clear();changed()}},'แสดงทั้งหมด'),
+        h('button',{type:'button',class:'go',onclick:close},'ดู '+visibleList().length+' แชท')));
+  }
+  S.filterSheet=render;render();document.body.append(ov);
+}
+function drawFilterBtn(){
+  const b=document.getElementById('chatfilterbtn');if(!b)return;
+  const n=S.filters.size;b.classList.toggle('on',!!n);b.textContent=n?'กรอง '+n:'กรอง';
 }
 function isPinned(c){return S.state&&Array.isArray(S.state.pinnedConversationIDs)&&S.state.pinnedConversationIDs.includes(c.id)?1:0}
 function meAdmin(){return S.state&&S.state.admins&&S.state.admins.find(a=>a.id===S.session.id)}
@@ -320,7 +369,7 @@ function renderList(){
   if(!listEls||!root.contains(listEls.list)){
     const search=h('input',{type:'search',placeholder:'ค้นหาชื่อลูกค้าหรือข้อความ',value:S.search,oninput:e=>{S.search=e.target.value;fillList();serverSearch()}});
     const tabs=menuTabs(S.section);
-    const wait=h('button',{type:'button',class:'waitbtn'+(S.waitOnly?' on':''),onclick:()=>{S.waitOnly=!S.waitOnly;wait.classList.toggle('on',S.waitOnly);fillList()}},'รอตอบ');
+    const wait=h('button',{type:'button',id:'chatfilterbtn',class:'waitbtn'+(S.filters.size?' on':''),onclick:openChatFilters},S.filters.size?'กรอง '+S.filters.size:'กรอง');
     const list=h('div',{class:'list'});
     const net=h('div',{class:'note err',id:'neterr',style:'display:none'});
     root.replaceChildren(
@@ -340,7 +389,7 @@ function fillList(){
   const sb=document.getElementById('shiftbtn');if(sb){sb.classList.toggle('on',onDuty());sb.querySelector('.st').textContent=onDuty()?'เข้าเวรอยู่':'ออกเวร'}
   if(!S.state){list.replaceChildren(...skel(7));return}
   const items=visibleList();
-  if(!items.length){list.replaceChildren(h('div',{class:'empty'},S.search.trim()?'ไม่พบแชทที่ตรงกับ “'+S.search.trim()+'” ลองค้นด้วยชื่อหรือข้อความอื่น':S.waitOnly?'ไม่มีแชทที่รอตอบ ตอบครบแล้ว':S.section==='mine'?'ยังไม่มีแชทที่คุณดูแล รับแชทได้จากเมนู ⋯ ในแชท':'ยังไม่มีแชท'));return}
+  if(!items.length){list.replaceChildren(h('div',{class:'empty'},S.search.trim()?'ไม่พบแชทที่ตรงกับ “'+S.search.trim()+'” ลองค้นด้วยชื่อหรือข้อความอื่น':S.filters.size?'ไม่มีแชทที่ตรงกับตัวกรอง แตะ “กรอง” เพื่อเปลี่ยน':S.section==='mine'?'ยังไม่มีแชทที่คุณดูแล รับแชทได้จากเมนู ⋯ ในแชท':'ยังไม่มีแชท'));return}
   // Rows and avatars are reused while nothing in them changed: rebuilding them on every poll made profile pictures flicker.
   const nodes=items.map(c=>{
     const m=c.messages&&c.messages[0];
@@ -408,18 +457,20 @@ function buildChat(){
   const msgs=h('div',{class:'msgs'});
   const note=h('div',{class:'note',style:'display:none'});
   const file=h('input',{type:'file',accept:'image/*',multiple:true,style:'display:none',onchange:()=>{const fs=[...file.files];file.value='';if(fs.length)askSendImages(fs)}});
+  const docs=h('input',{type:'file',accept:FILE_EXTS.map(x=>'.'+x).join(','),multiple:true,style:'display:none',onchange:()=>{const fs=[...docs.files];docs.value='';if(fs.length)askSendFiles(fs)}});
   const plus=h('button',{type:'button',class:'attach plus','aria-label':'เพิ่ม',onclick:()=>{
     if(sendBlock()){toast(sendBlock());return}
     const overlay=h('div',{class:'overlay',onclick:ev=>{if(ev.target===overlay)overlay.remove()}});
     const item=(ic,text,fn)=>h('button',{type:'button',class:'menuitem withicon',onclick:()=>{overlay.remove();fn()}},icon(ic),text);
     overlay.append(h('div',{class:'sheet'},sheetHead('เพิ่มในแชท',()=>overlay.remove()),
       item('camera','ส่งรูปจากเครื่อง',()=>{if(!S.sending)file.click()}),
+      (c.id||'').startsWith('line:')?item('file','ส่งไฟล์ (PDF, Word, Excel, AI ฯลฯ)',()=>{if(!S.sending)docs.click()}):null,
       item('image','คลังผลงานและตารางราคา',()=>openPortfolio(true)),
       item('bolt','ข้อความด่วน',openQuick),
       item('sparkle','ร่างคำตอบด้วย AI',askAI)));
     document.body.append(overlay);
   }},icon('plus'));
-  const comp=h('div',{class:'composer'},plus,file,ta,send);
+  const comp=h('div',{class:'composer'},plus,file,docs,ta,send);
   ta.value=loadDraft(S.open);
   ta.addEventListener('input',()=>saveDraft(S.open,ta.value));
   if(S.chat.loading)msgs.replaceChildren(...skel(6,'msg'));
@@ -539,6 +590,23 @@ function jumpTo(id){
   el.scrollIntoView({block:'center',behavior:'smooth'});
   el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1600);
 }
+// LINE emoji inside a customer's text (migration 115): LINE says where each sits (UTF-16 index and length) and which
+// picture it is. One whose range is out of bounds, overlaps another or does not cover "(…)" alt text stays as text.
+function emojiText(body,emojis){
+  if(!Array.isArray(emojis)||!emojis.length)return [body];
+  const out=[];let at=0;
+  for(const e of [...emojis].sort((a,b)=>a.index-b.index)){
+    const end=e.index+e.length;
+    if(!(e.index>=at&&e.length>0&&end<=body.length))continue;
+    const alt=body.slice(e.index,end);if(!(alt.startsWith('(')&&alt.endsWith(')')))continue;
+    if(!/^[0-9a-f]{24}$/.test(e.product_id||'')||!/^[0-9]{1,6}$/.test(e.emoji_id||''))continue;
+    if(e.index>at)out.push(body.slice(at,e.index));
+    out.push(h('img',{class:'lemoji',alt,src:'https://stickershop.line-scdn.net/sticonshop/v1/sticon/'+e.product_id+'/iPhone/'+e.emoji_id+'.png',referrerpolicy:'no-referrer',loading:'lazy'}));
+    at=end;
+  }
+  if(at<body.length)out.push(body.slice(at));
+  return out;
+}
 function bubble(m){
   const media=m.kind&&m.kind!=='text';
   const label=m.kind==='file'||m.kind==='file_unsupported'?'📎 '+(m.file_name||'ไฟล์'):m.kind==='video'?'🎬 วิดีโอ':m.kind==='audio'?'🎤 เสียง':null;
@@ -557,11 +625,11 @@ function bubble(m){
       '📍 '+(l.title||l.address||'ตำแหน่งที่แชร์')+(l.title&&l.address?' · '+l.address:'')+' · แตะเพื่อเปิดแผนที่')}
   else if((m.kind==='file')&&m.media_id)main=h('button',{type:'button',class:'bubble filebtn',onclick:ev=>downloadFile(m,ev.currentTarget)},'📎 '+(m.file_name||'ไฟล์')+' · แตะเพื่อเปิด');
   else if(m.kind==='line_failed')main=h('div',{class:'bubble failed'},h('span',{class:'failtag'},'❔ ไม่ทราบผล (อาจถึงลูกค้าแล้ว ตรวจใน LINE OA)'),' ',m.body||'');
-  else main=h('div',{class:'bubble'+(media&&!m.body?' media':'')},m.body||label||'');
+  else main=h('div',{class:'bubble'+(media&&!m.body?' media':'')},m.body?emojiText(m.body,m.emojis):label||'');
   const who=m.direction==='outbound'?(m.bot?h('span',{class:'bot'},'บอท'):(m.sender?h('span',{class:'who'},m.sender):'')):'';
   const canQuote=m.quotable===true&&/^line:/.test(S.open||'');
   const el=h('div',{class:'msg '+(m.direction==='outbound'?'out':'in')+(m.bot?' bot':''),'data-mid':m.id},
-    kids.length?h('div',{class:'bubble'},kids,main.className==='bubble'?main.textContent:main):main,
+    kids.length?h('div',{class:'bubble'},kids,main.className==='bubble'?[...main.childNodes]:main):main,
     h('div',{class:'meta'},who,h('span',null,hm(ts(m.created)||Date.now()))));;
   attachMsgGestures(el,m,canQuote);
   return el;
@@ -590,6 +658,52 @@ function drawMessages(toBottom){
   else{box.scrollTop=prevTop;
     if(ch.lastCount!=null&&ch.messages.length>ch.lastCount&&ch.els&&ch.els.down){ch.newBelow=(ch.newBelow||0)+(ch.messages.length-ch.lastCount);const dc=ch.els.down.querySelector('.dcount');dc.textContent=String(ch.newBelow);ch.els.down.classList.add('show')}}
   ch.lastCount=ch.messages.length;
+  botCheck();
+}
+// ---- บอทเสนอ: the bot's proposed answer for the open LINE chat (migration 102), above the message box until an
+// admin answers. "ใช้คำตอบนี้" puts it into the message box; the admin still checks and sends it. Same as the Mac card.
+const botDismissed=new Set();
+function botCheck(){
+  const ch=S.chat;if(!ch||!ch.els||!/^line:/.test(ch.id||S.open||''))return;
+  const last=ch.messages.length?ch.messages.reduce((a,b)=>((ts(b.created)||0)>=(ts(a.created)||0)?b:a)):null;
+  const key=(S.open||'')+'|'+(last?last.id:'');
+  if(ch.botKey===key){botDraw();return}
+  ch.botKey=key;const token={};ch.botToken=token;ch.botExpanded=false;
+  const question=last&&last.direction!=='outbound'?last:null;
+  (async()=>{
+    // The bot answers a few seconds after the customer stops typing: while a recent customer message has no
+    // proposal yet, ask again every 10 seconds for two minutes.
+    for(let i=0;i<12;i++){
+      if(i)await new Promise(r=>setTimeout(r,10000));
+      if(S.chat!==ch||ch.botToken!==token)return;
+      let s;try{s=(await rpc('inbox_bot_suggestion',{p_conversation:S.open})||{}).suggestion||null}catch(e){return}
+      if(S.chat!==ch||ch.botToken!==token)return;
+      ch.bot=s;botDraw();
+      const qt=question&&ts(question.created);
+      if(!qt||Date.now()-qt>180000)return;
+      if(s&&ts(s.created)>=qt-1000)return;
+    }
+  })();
+}
+function botDraw(){
+  const ch=S.chat;if(!ch||!ch.els)return;const e=ch.els;
+  if(e.botcard){e.botcard.remove();e.botcard=null}
+  const s=ch.bot;if(!s||botDismissed.has(s.id))return;
+  const c=conv(S.open)||{};
+  const long=s.text.length>160||(s.text.match(/\n/g)||[]).length>3;
+  const txt=h('div',{class:'bottext'+(long&&!ch.botExpanded?' clamp':'')},s.text);
+  const topic=s.topic==='product'?'สินค้า ขนาด ราคา':s.topic==='other'?'เรื่องอื่น':s.topic||'';
+  const canUse=!c.owner||c.owner===S.session.id;
+  e.botcard=h('div',{class:'botcard'},
+    h('div',{class:'bothead'},h('span',{class:'bottag'},icon('sparkle'),'บอทเสนอ'),topic?h('span',{class:'meta'},'• '+topic):null,h('span',{style:'flex:1'}),
+      long?h('button',{type:'button',class:'linkbtn',onclick:()=>{ch.botExpanded=!ch.botExpanded;botDraw()}},ch.botExpanded?'ย่อ':'ดูทั้งหมด'):null,
+      closeBtn(()=>{botDismissed.add(s.id);botDraw()})),
+    txt,
+    h('button',{type:'button',class:'primary small',disabled:!canUse,onclick:()=>{
+      const ta=e.ta,cur=ta.value.trim();ta.value=cur?ta.value.replace(/\s+$/,'')+'\n\n'+s.text:s.text;
+      saveDraft(S.open,ta.value);ta.dispatchEvent(new Event('input'));botDismissed.add(s.id);botDraw();ta.focus();
+    }},canUse?'ใช้คำตอบนี้':'แชทนี้มีผู้ดูแลอื่น'));
+  (e.replybar||e.comp).before(e.botcard);
 }
 async function loadOlder(){
   const ch=S.chat;if(!ch||!ch.messages.length)return;
@@ -615,15 +729,67 @@ function attachMsgGestures(el,m,canQuote){
   el.addEventListener('contextmenu',e=>{e.preventDefault();msgMenu(m,canQuote)});
 }
 function msgMenu(m,canQuote){
-  const text=m.body&&(!m.kind||m.kind==='text')?m.body:'';
+  const text=m.body&&(!m.kind||m.kind==='text'||m.kind==='line_push')?m.body:'';
   const overlay=h('div',{class:'overlay',onclick:ev=>{if(ev.target===overlay)overlay.remove()}});
   const item=(t,fn)=>h('button',{type:'button',class:'menuitem',onclick:()=>{overlay.remove();fn()}},t);
   const items=[];
   if(canQuote)items.push(item('ตอบข้อความนี้',()=>setReply(m)));
+  // Like the Mac app's … menu: save the message as an order's shipping address or tracking number.
+  const loc=m.kind==='location'&&m.location?m.location:null;
+  const addr=loc?[loc.title,loc.address].filter(Boolean).join(' '):text;
+  if(S.open&&addr)items.push(item('บันทึกที่อยู่จัดส่ง',()=>saveShipFromMsg(S.open,addr,false)));
+  if(S.open&&text)items.push(item('บันทึกแทรคกิ้ง',()=>saveShipFromMsg(S.open,text,true)));
   if(text)items.push(item('คัดลอกข้อความ',()=>{try{navigator.clipboard.writeText(text).then(()=>toast('คัดลอกแล้ว'))}catch(e){toast('คัดลอกไม่ได้')}}));
   if(!items.length)return;
   overlay.append(h('div',{class:'sheet'},sheetHead('ข้อความ',()=>overlay.remove()),h('div',{class:'quote'},snippetOf(m)),...items));
   document.body.append(overlay);
+}
+// "บันทึกที่อยู่จัดส่ง" / "บันทึกแทรคกิ้ง" from a chat message, same server rules as the order's จัดส่ง card
+// (inbox_update_order_shipping, migration 038). Tracking saves the message's first link, else the whole text.
+const TRACK_MAX=1000;
+async function saveShipFromMsg(chat,text,tracking){
+  const field=tracking?'เลขพัสดุ':'ที่อยู่จัดส่ง';
+  const body=h('div',{class:'ordersbody'},h('div',{class:'meta'},'กำลังโหลดออเดอร์ของแชท…'));
+  const sheet=h('div',{class:'sheet tall'},sheetHead(tracking?'บันทึกแทรคกิ้ง':'บันทึกที่อยู่จัดส่ง',()=>ov.remove()),h('div',{class:'meta'},'จากข้อความลูกค้า แก้ไขก่อนบันทึกได้'),body);
+  const ov=h('div',{class:'overlay',onclick:ev=>{if(ev.target===ov)ov.remove()}},sheet);
+  document.body.append(ov);
+  let orders;
+  try{
+    const closed=tracking?['cancelled']:['cancelled','shipped','done'];
+    orders=(await rpc('inbox_linked_orders',{p_conversation:chat})).filter(o=>!closed.includes(o.status));
+  }catch(e){body.replaceChildren(h('div',{class:'note err'},'โหลดออเดอร์ของแชทไม่สำเร็จ: '+e.message));return}
+  if(!orders.length){body.replaceChildren(h('div',{class:'note'},tracking?'แชทนี้ยังไม่มีออเดอร์ที่ใช้งาน สร้างหรือเชื่อมออเดอร์ก่อน แล้วค่อยบันทึกเลขพัสดุ':'แชทนี้ยังไม่มีออเดอร์ที่ยังไม่จัดส่ง สร้างหรือเชื่อมออเดอร์ก่อน แล้วค่อยบันทึกที่อยู่'));return}
+  const pick=h('select',null,...orders.map(o=>h('option',{value:o.id},o.order_no+' • '+(STATUS[o.status]||o.status))));
+  const val=h('textarea',{rows:tracking?2:4,placeholder:tracking?'เลขพัสดุหรือลิงก์ติดตามพัสดุ':'ที่อยู่ผู้รับ'});
+  val.value=tracking?((text.match(/https?:\/\/[^\s]+/i)||[])[0]||text.trim()):text;
+  const save2cust=h('input',{type:'checkbox',checked:true});
+  const old=h('div',{class:'meta'}),err=h('div',{class:'note err',style:'display:none'});
+  const go=h('button',{type:'button',class:'go'},tracking?'บันทึกเลขพัสดุ':'บันทึกที่อยู่'),cancel=h('button',{type:'button',onclick:()=>ov.remove()},'ยกเลิก');
+  let info=null;
+  const check=()=>{const v=val.value.trim();go.disabled=!info||!v||(tracking&&v.length>TRACK_MAX);
+    if(tracking&&v.length>TRACK_MAX){err.style.display='';err.textContent='ยาว '+v.length+' ตัวอักษร ระบบรับได้ไม่เกิน '+TRACK_MAX+' ตัว กรุณาตัดให้สั้นลง'}else if(err.dataset.kind!=='save')err.style.display='none'};
+  async function load(){
+    info=null;check();old.textContent='';
+    try{info=await rpc('inbox_order_shipping',{p_order:pick.value});
+      const was=tracking?info.tracking_no:info.shipping_address;old.textContent=was?field+'เดิมจะถูกแทนที่: '+was:''}
+    catch(e){err.dataset.kind='save';err.style.display='';err.textContent=e.message}
+    check();
+  }
+  pick.onchange=load;val.oninput=check;
+  go.onclick=async()=>{
+    if(!info)return;const v=val.value.trim();go.disabled=cancel.disabled=true;err.style.display='none';
+    try{
+      await rpc('inbox_update_order_shipping',{p_order:info.order_id,p_expected_method:info.shipping_method,p_method:null,p_fee:null,
+        p_address:tracking?null:v,p_save_address:!tracking&&save2cust.checked,p_tracking:tracking?v:null,p_note:null});
+      ov.remove();toast('บันทึก'+field+'ของ '+info.order_no+' แล้ว');
+    }catch(e){err.dataset.kind='save';err.style.display='';err.textContent='บันทึกไม่สำเร็จ: '+e.message;go.disabled=cancel.disabled=false;check()}
+  };
+  body.replaceChildren(
+    orders.length>1?h('label',{class:'fld'},h('span',null,'ออเดอร์'),pick):h('div',{class:'meta'},'ออเดอร์ '+orders[0].order_no+' • '+(STATUS[orders[0].status]||orders[0].status)),
+    old,h('label',{class:'fld'},h('span',null,field),val),
+    tracking?null:h('label',{class:'chk'},save2cust,'บันทึกเป็นที่อยู่ตั้งต้นของลูกค้าด้วย'),
+    err,h('div',{class:'actions'},cancel,go));
+  load();
 }
 function snippetOf(m){return m.kind==='line_failed'?'❔ ไม่ทราบผล':m.kind==='image'||m.kind==='line_image'?'📷 รูปภาพ':m.kind==='location'?'📍 '+((m.location&&(m.location.title||m.location.address))||'ตำแหน่ง'):m.kind==='sticker'?'สติกเกอร์':(m.body||'').replace(/\s+/g,' ').slice(0,80)}
 function setReply(m){
@@ -713,6 +879,56 @@ async function shrink(file){
   throw new Error('รูปใหญ่เกินไป ลองรูปอื่น');
 }
 function blobB64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(new Error('อ่านรูปไม่ได้'));r.readAsDataURL(blob)})}
+// ---- sending files (LINE chats): uploaded once, then sent as a link message, like the Mac app
+const FILE_EXTS=['pdf','png','jpg','jpeg','gif','webp','heic','txt','csv','doc','docx','xls','xlsx','ppt','pptx','zip','rar','ai','eps','psd','svg','mp4','mov'];
+const FILE_MAX=10*1024*1024,MAX_FILES=10;
+function fileSize(n){return n<1e6?Math.max(1,Math.round(n/1e3))+' KB':(n/1e6).toFixed(1)+' MB'}
+function askSendFiles(files){
+  const c=conv(S.open);if(!c||S.sending)return;
+  if(sendBlock()){toast(sendBlock());return}
+  const problems=[],items=[];
+  for(const f of files){
+    const ext=(f.name.split('.').pop()||'').toLowerCase();
+    if(items.length>=MAX_FILES){problems.push('ส่งได้ครั้งละไม่เกิน '+MAX_FILES+' ไฟล์');break}
+    if(!FILE_EXTS.includes(ext))problems.push(f.name+': ไฟล์ชนิดนี้ส่งไม่ได้');
+    else if(f.size>FILE_MAX)problems.push(f.name+': ใหญ่เกิน 10 MB');
+    else if(!f.size)problems.push(f.name+': ไฟล์ว่าง');
+    else items.push({file:f,requestID:uuid(),body:null,sent:false});
+  }
+  if(!items.length){noteChat(problems.join(' · ')||'ไม่มีไฟล์ที่ส่งได้');return}
+  const id=S.open;
+  const go=h('button',{type:'button',class:'go'}),cancel=h('button',{type:'button'},'ยกเลิก');
+  const list=h('div',{class:'filelist'}),status=h('div',{class:'meta'});
+  const draw=()=>{
+    const left=items.filter(i=>!i.sent).length;
+    go.textContent=left<items.length?'ส่งที่เหลือ '+left+' ไฟล์':'ส่ง '+items.length+' ไฟล์';
+    list.replaceChildren(...items.map(i=>h('div',{class:'filerow'+(i.sent?' sent':'')},h('span',{class:'fname'},'📎 '+i.file.name),h('span',{class:'fsize'},i.sent?'ส่งแล้ว ✓':fileSize(i.file.size)))));
+  };
+  status.textContent='ลูกค้าได้ลิงก์เปิดไฟล์ ใช้ได้ 30 วัน (นับโควต้า LINE ไฟล์ละ 1 ข้อความ)'+(problems.length?' · '+problems.join(' · '):'');
+  const overlay=h('div',{class:'overlay'},h('div',{class:'sheet'},h('h2',null,'ส่งไฟล์ถึง '+(c.customer||'ลูกค้า')+' ทาง LINE?'),list,status,h('div',{class:'actions'},cancel,go)));
+  cancel.onclick=()=>overlay.remove();
+  go.onclick=async()=>{
+    go.disabled=cancel.disabled=true;S.sending=true;draw();
+    try{
+      for(const [k,i] of items.entries()){
+        if(i.sent)continue;
+        status.textContent='กำลังส่ง '+(k+1)+' / '+items.length+' …';
+        if(!i.body){
+          const up=await api('/v1/line-file',{id,name:i.file.name,file:await blobB64(i.file)});
+          i.body='📎 '+up.name+' ('+fileSize(up.size)+')\nเปิดไฟล์: '+up.url+'\nลิงก์ใช้ได้ '+up.days+' วัน';
+        }
+        await doSend(id,i.body,i.requestID);
+        i.sent=true;draw();await poll(true);
+      }
+      overlay.remove();toast('ส่งไฟล์แล้ว '+items.length+' ไฟล์');if(S.chat)fetchNew();
+    }catch(err){
+      if(err.status===429&&/โควต้า/.test(err.message||''))S.quotaFull=true;
+      status.textContent='ส่งไม่สำเร็จ: '+(err.message||'ลองอีกครั้ง')+' — กดส่งอีกครั้งเพื่อส่งไฟล์ที่เหลือ (ไฟล์ที่ส่งแล้วจะไม่ส่งซ้ำ)';
+      go.disabled=cancel.disabled=false;draw();
+    }finally{S.sending=false;if(S.chat)refreshSend()}
+  };
+  draw();document.body.append(overlay);
+}
 async function askSendImage(file,ready,after){
   const c=conv(S.open);if(!c||sendBlock()||S.sending)return;
   let blob;try{blob=ready?file:await shrink(file)}catch(e){noteChat(e.message);return}
