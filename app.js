@@ -351,6 +351,7 @@ function goSection(k){
   else if(k==='more')openMore();
   else if(k==='watch')openWatch();
   else if(k==='overview')openOverview();
+  else if(k==='customers')openCustomers();
   else openPlaceholder(k);
 }
 function openMore(){
@@ -359,6 +360,7 @@ function openMore(){
   root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'เพิ่มเติม')),menuTabs('more'),
     h('div',{class:'ordersbody full'},
       S.session.role==='owner'?item('chart','ภาพรวมร้าน','ยอดขาย สินค้าขายดี ช่องทาง ยอดค้างชำระ','overview'):null,
+      item('users','ลูกค้า','ประวัติการสั่ง ลูกค้าสั่งซ้ำ ลูกค้าที่เงียบไป','customers'),
       item('sparkle','สถานะออเดอร์ (AI)','AI อ่านแชทแล้วบอกว่าร้านยังค้างอะไรลูกค้า','watch'),
       item('tag','สินค้าและราคา','ขนาด ราคา ส่วนลด ค่าจัดส่ง','catalog'),
       item('image','คลังผลงาน','รูปผลงานและตารางราคา','portfolio'),
@@ -3318,6 +3320,187 @@ function openOverview(){
     try{const r=await rpc('inbox_orders_dashboard',{});if(!mine())return;st.rows=r;st.error=''}
     catch(e){st.error=e.message}
     finally{st.loading=false;reload.disabled=false;draw()}
+  }
+  draw();load();
+}
+
+// ---- ลูกค้า (inbox_customers, migration 060): the Mac CustomersView on the phone. The list with groups and sorting,
+// a customer's stats and order history, edit (inbox_update_customer), and for the owner: PDPA forget and merging
+// customers that are probably the same person (inbox_customer_duplicates / inbox_merge_customers).
+const CUSTOMER_QUIET_DAYS=90;
+const custQuiet=r=>r.orders>0&&r.open_orders===0&&(r.days_since||0)>CUSTOMER_QUIET_DAYS;
+const custSub=r=>[r.real_name,(CHANNEL[r.channel]||r.channel)+(r.channel_handle?' · @'+r.channel_handle:''),r.phone].filter(Boolean).join(' · ');
+const isoShortOr=s=>s&&s.length>=10?isoShort(s.slice(0,10)):'—';
+function openCustomers(){
+  S.ph='customers';
+  const saved=JSON.parse(localStorage.getItem('standbyy.custView')||'{}');
+  const st={data:null,error:'',loading:false,q:'',channel:saved.channel||'all',group:saved.group||'all',sort:saved.sort||'last',desc:saved.desc!==false};
+  const keep=()=>localStorage.setItem('standbyy.custView',JSON.stringify({channel:st.channel,group:st.group,sort:st.sort,desc:st.desc}));
+  const box=h('div',{class:'ordersbody full cust'});
+  const reload=h('button',{type:'button','aria-label':'โหลดใหม่',onclick:()=>load()},'↻');
+  const dupBtn=h('button',{type:'button',class:'barbtn',style:'display:none',onclick:()=>openCustomerDuplicates(load)},'ลูกค้าซ้ำ');
+  root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'ลูกค้า'),dupBtn,reload),menuTabs('more'),box);
+  pullRefresh(box,()=>load());
+  const mine=()=>S.ph==='customers';
+  const search=h('input',{type:'search',placeholder:'ค้นชื่อ · ชื่อจริง · @handle · เบอร์โทร',oninput:()=>{st.q=search.value;drawList()}});
+  const chSel=h('select',{'aria-label':'ช่องทาง',onchange:()=>{st.channel=chSel.value;keep();drawList()}},...[['all','ทุกช่องทาง'],['line','LINE'],['tiktok','TikTok'],['ig','IG']].map(([v,l])=>h('option',{value:v,selected:st.channel===v},l)));
+  const sortSel=h('select',{'aria-label':'เรียงตาม',onchange:()=>{st.sort=sortSel.value;keep();drawList()}},...[['last','สั่งล่าสุด'],['name','ชื่อ'],['orders','จำนวนออเดอร์'],['spend','ยอดรวม']].map(([v,l])=>h('option',{value:v,selected:st.sort===v},l)));
+  const dirBtn=h('button',{type:'button',class:'fchip','aria-label':'สลับลำดับ',onclick:()=>{st.desc=!st.desc;keep();drawList()}});
+  const groups=h('div',{class:'tabs scroll'});
+  const summary=h('div',{class:'dtiles'}),list=h('div',{class:'custlist'}),foot=h('div',{class:'meta',style:'text-align:center;display:block'});
+  const controls=h('div',{class:'custctl'},search,h('div',{class:'custrow'},chSel,sortSel,dirBtn));
+  function rows(){
+    const term=st.q.trim(),digits=term.replace(/\D/g,''),norm=s=>(s||'').toLowerCase().replace(/^@/,''),t=norm(term);
+    const out=(st.data?st.data.customers:[]).filter(r=>{
+      if(st.channel!=='all'&&r.channel!==st.channel)return false;
+      if(st.group==='repeat'&&r.orders<2)return false;
+      if(st.group==='quiet'&&!custQuiet(r))return false;
+      if(st.group==='none'&&r.orders!==0)return false;
+      if(!term)return true;
+      if(digits.length>=4&&(r.phone||'').replace(/\D/g,'').includes(digits))return true;
+      return norm(r.display_name).includes(t)||norm(r.real_name).includes(t)||norm(r.channel_handle).includes(t)});
+    const by={name:(a,b)=>a.display_name.localeCompare(b.display_name,'th',{numeric:true}),orders:(a,b)=>a.orders-b.orders,spend:(a,b)=>a.spend-b.spend,
+      last:(a,b)=>(a.last_order||'')<(b.last_order||'')?-1:(a.last_order||'')>(b.last_order||'')?1:0}[st.sort]||(()=>0);
+    return out.sort((a,b)=>{const c=by(a,b);if(c===0)return a.display_name.localeCompare(b.display_name,'th',{numeric:true});return st.desc?-c:c});
+  }
+  function drawSummary(){
+    const all=st.data.customers,buyers=all.filter(r=>r.orders>0),rep=buyers.filter(r=>r.orders>=2).length,quiet=buyers.filter(custQuiet).length;
+    const rate=buyers.length?Math.round(rep/buyers.length*100):0;
+    const tile=(l,v,hint,tone)=>h('div',{class:'dtile'},h('small',null,l),h('div',{class:'dval'},h('b',{style:tone?'color:'+tone:''},v)),h('small',null,hint));
+    summary.replaceChildren(tile('ลูกค้าทั้งหมด',String(all.length),'เคยสั่งจริง '+buyers.length+' คน'),
+      tile('สั่งซ้ำ',rate+'%',rep+' จาก '+buyers.length+' คนที่เคยสั่ง','var(--ok)'),
+      tile('เงียบไป',String(quiet),'หายเกิน '+CUSTOMER_QUIET_DAYS+' วัน ไว้ทักกลับ',quiet>0?'var(--warn)':null),
+      tile('ยอดขายรวม',shopMoney(buyers.reduce((a,r)=>a+r.spend,0))+' ฿','ไม่รวมงานที่ยกเลิก'));
+  }
+  function drawList(){
+    if(!mine())return;
+    dirBtn.textContent=st.desc?'↓ มากไปน้อย':'↑ น้อยไปมาก';
+    groups.replaceChildren(...[['all','ทั้งหมด'],['repeat','สั่งซ้ำ'],['quiet','เงียบไป'],['none','ยังไม่เคยสั่ง']].map(([k,l])=>h('button',{type:'button',class:st.group===k?'on':'',onclick:()=>{st.group=k;keep();drawList()}},l)));
+    const rs=rows();
+    list.replaceChildren(...(rs.length?rs.map(r=>h('button',{type:'button',class:'row custrowitem',onclick:()=>openCustomer(r.id,load)},
+      h('div',{class:'cmain'},h('b',null,r.display_name),h('small',null,custSub(r)||'—')),
+      h('div',{class:'cside'},h('b',null,shopMoney(r.spend)),
+        h('small',null,r.orders+' ออเดอร์',r.open_orders>0?h('em',null,' ('+r.open_orders+' ค้าง)'):null),
+        h('small',null,r.last_order?'ล่าสุด '+isoShortOr(r.last_order):'ยังไม่เคยสั่ง',custQuiet(r)&&r.days_since!=null?h('span',{class:'wtag',style:'--c:var(--warn)'},r.days_since+' วัน'):null)))):
+      [h('div',{class:'empty small'},'ไม่พบลูกค้า ลองเปลี่ยนคำค้นหรือกลุ่มที่เลือก')]));
+    foot.textContent='แสดง '+rs.length+' จาก '+st.data.customers.length+' รายการ';
+  }
+  function draw(){
+    if(!mine())return;
+    if(!st.data){box.replaceChildren(...(st.error?[h('div',{class:'note err'},st.error)]:skel(6)));return}
+    dupBtn.style.display=st.data.role==='owner'?'':'none';
+    drawSummary();drawList();
+    if(!box.contains(list))box.replaceChildren(summary,controls,groups,list,foot);
+    if(st.error&&!box.querySelector('.note.err'))box.prepend(h('div',{class:'note err'},st.error));
+  }
+  async function load(){
+    if(st.loading)return;st.loading=true;reload.disabled=true;
+    try{const d=await rpc('inbox_customers',{});if(!mine())return;st.data=d;st.error='';const e=box.querySelector('.note.err');if(e)e.remove()}
+    catch(e){st.error=e.message}
+    finally{st.loading=false;reload.disabled=false;draw()}
+  }
+  draw();load();
+}
+// One customer: stats, order history, edit, open chat; owner: forget (PDPA).
+function openCustomer(id,changed){
+  const layer=h('div',{class:'overlay viewer filelayer'}),close=()=>layer.remove();
+  const title=h('b',null,'ลูกค้า'),body=h('div',{class:'ordersbody full aibody'},h('div',{class:'empty'},'กำลังโหลด…'));
+  layer.append(h('div',{class:'pickhead'},title,closeBtn(close,true)),body);document.body.append(layer);
+  let data=null;
+  const tile=(l,v,hint)=>h('div',{class:'dtile'},h('small',null,l),h('div',{class:'dval'},h('b',{style:'font-size:17px'},v)),h('small',null,hint));
+  function draw(){
+    const s=data.stat;title.textContent=s.display_name;
+    const badges=[s.orders>=2?h('span',{class:'wtag',style:'--c:var(--ok)'},'ลูกค้าสั่งซ้ำ'):null,s.open_orders>0?h('span',{class:'wtag',style:'--c:var(--accent)'},'มีงานค้าง '+s.open_orders):null,
+      custQuiet(s)&&s.days_since!=null?h('span',{class:'wtag',style:'--c:var(--warn)'},'เงียบไป '+s.days_since+' วัน'):null].filter(Boolean);
+    const copy=async()=>{const lines=[s.real_name||s.display_name,s.phone,s.default_address].filter(x=>x&&x.trim());
+      if(!lines.length){toast('ยังไม่มีข้อมูลให้ก็อป');return}
+      try{await navigator.clipboard.writeText(lines.join('\n'));toast('ก็อปข้อมูลลูกค้าแล้ว')}catch(e){toast('ก็อปไม่สำเร็จ')}};
+    const chat=()=>{if(data.conversation_id&&conv(data.conversation_id)){close();goWatchChat(data.conversation_id)}else toast('ยังไม่พบแชทของลูกค้าคนนี้ในแอป')};
+    const orders=data.orders.length?data.orders.map(o=>h('button',{type:'button',class:'row custorder',onclick:()=>{close();goSection('orders');openOrderDetail(o.id)}},
+      h('div',{class:'cmain'},h('b',null,o.order_no),h('small',null,o.products||'—')),
+      h('div',{class:'cside'},h('b',null,shopMoney(o.total)),h('span',{class:'wtag',style:'--c:'+(o.status==='cancelled'?'var(--danger)':o.status==='done'?'var(--ok)':'var(--muted)')},STATUS[o.status]||o.status),h('small',null,isoShortOr(o.needed_by_date))))):[h('div',{class:'meta'},'ยังไม่มีออเดอร์')];
+    body.replaceChildren(...[
+      h('div',{class:'ocard'},h('div',{class:'meta',style:'display:block'},custSub(s)||'—'),badges.length?h('div',{class:'bottags',style:'padding:0'},...badges):null,
+        h('div',{class:'botbtns'},h('button',{type:'button',class:'sumbtn small go',onclick:chat},'💬 เปิดแชท'),h('button',{type:'button',class:'sumbtn small',onclick:copy},'ก็อปข้อมูล'),
+          h('button',{type:'button',class:'sumbtn small',onclick:()=>editCustomer(s,fresh=>{data=fresh;draw();changed&&changed()})},'แก้ไข'))),
+      h('div',{class:'dtiles'},tile('ออเดอร์ทั้งหมด',String(s.orders),'ไม่รวมงานที่ยกเลิก'),
+        tile('ยอดรวม',shopMoney(s.spend)+' ฿','เฉลี่ย '+shopMoney(s.orders?Math.round(s.spend/s.orders):0)+' ฿/ออเดอร์'),
+        tile('สั่งครั้งแรก',isoShortOr(s.first_order),'อยู่ในระบบตั้งแต่ '+isoShortOr(s.created_date)),
+        tile('สั่งล่าสุด',isoShortOr(s.last_order),s.days_since!=null?s.days_since+' วันก่อน':'ยังไม่เคยสั่ง')),
+      s.default_address?h('div',{class:'ocard'},h('b',null,'ที่อยู่ตั้งต้น'),h('div',{class:'bbub',style:'background:none;padding:0'},s.default_address)):null,
+      h('div',{class:'ocard'},h('b',null,'ประวัติออเดอร์'),h('small',{class:'meta'},data.orders.length+' รายการ'),...orders),
+      data.role==='owner'?h('div',{class:'ocard'},h('b',null,'ข้อมูลส่วนบุคคล (PDPA)'),
+        h('div',{class:'meta',style:'display:block'},data.orders.length?'ถ้าลูกค้าขอให้ลบข้อมูล: ระบบจะลบชื่อ–เบอร์–ที่อยู่–ลิงก์แชท และล้างที่อยู่จัดส่งใน '+data.orders.length+' ออเดอร์ แต่ยังเก็บยอดขายไว้':'ถ้าลูกค้าขอให้ลบข้อมูล: ลูกค้าคนนี้ไม่มีออเดอร์ ระบบจะลบทิ้งทั้งรายชื่อ'),
+        h('button',{type:'button',class:'linkbtn danger',onclick:()=>forgetCustomer(s,data.orders.length,deleted=>{changed&&changed();if(deleted)close();else load()})},'ลบข้อมูลส่วนตัว')):null].filter(Boolean));
+  }
+  async function load(){
+    try{const d=await rpc('inbox_customer',{p_customer:id});
+      if(!d.stat||d.stat.id!==id){close();toast('ไม่พบลูกค้าคนนี้แล้ว');changed&&changed();return}
+      data=d;draw()}
+    catch(e){if(!data)body.replaceChildren(h('div',{class:'note err'},e.message),h('button',{type:'button',class:'linkbtn',onclick:load},'ลองใหม่'));else toast(e.message)}
+  }
+  load();
+}
+function editCustomer(s,saved){
+  const ov=h('div',{class:'overlay',style:'z-index:60'}),done=()=>ov.remove();
+  const inp=(v,ph,type)=>{const i=h('input',{type:type||'text',placeholder:ph});i.value=v||'';return i};
+  const name=inp(s.display_name,'เช่น พี่แนน / ร้านหมูกระทะ'),real=inp(s.real_name,'ชื่อ นามสกุล'),phone=inp(s.phone,'08x-xxx-xxxx','tel'),
+    handle=inp(s.channel_handle,'ชื่อบัญชี'),link=inp(s.channel_link,'https://chat.line.biz/…','url'),addr=h('textarea',{rows:3,placeholder:'ที่อยู่จัดส่ง'});addr.value=s.default_address||'';
+  let ch=s.channel;
+  const chs=h('div',{class:'tabs'});const drawCh=()=>chs.replaceChildren(...[['line','LINE'],['tiktok','TikTok'],['ig','IG']].map(([v,l])=>h('button',{type:'button',class:ch===v?'on':'',onclick:()=>{ch=v;drawCh()}},l)));drawCh();
+  const err=h('div');
+  const fld=(l,c)=>h('label',{class:'fld'},h('span',null,l),c);
+  const ok=h('button',{type:'button',class:'primary',onclick:save},'บันทึก');
+  const upd=()=>{ok.disabled=!name.value.trim()};name.addEventListener('input',upd);upd();
+  async function save(){
+    ok.disabled=true;ok.textContent='กำลังบันทึก…';err.replaceChildren();
+    try{const fresh=await rpc('inbox_update_customer',{p_customer:s.id,p_name:name.value,p_real_name:real.value,p_phone:phone.value,p_channel:ch,p_handle:handle.value,p_link:link.value,p_address:addr.value});
+      done();toast('บันทึกข้อมูลลูกค้าแล้ว');saved(fresh)}
+    catch(e){err.replaceChildren(h('div',{class:'note err'},e.message));ok.textContent='บันทึก';upd()}
+  }
+  ov.append(h('div',{class:'sheet tall'},sheetHead('แก้ไขข้อมูลลูกค้า',done),h('div',{class:'note'},'แก้ที่นี่มีผลกับทุกออเดอร์ของลูกค้าคนนี้'),
+    fld('ชื่อที่ใช้เรียก (ในระบบ) *',name),fld('ชื่อ–นามสกุลจริง (ใช้ตอนออกใบเสร็จ/จัดส่ง)',real),fld('เบอร์โทร',phone),fld('ช่องทาง',chs),
+    fld('@handle',handle),fld('ลิงก์แชท',link),fld('ที่อยู่ตั้งต้น',addr),err,ok));
+  ov.onclick=e=>{if(e.target===ov)done()};document.body.append(ov);
+}
+function forgetCustomer(s,orderCount,done){
+  const ov=h('div',{class:'overlay',style:'z-index:60'}),close=()=>ov.remove();
+  const c=h('input',{type:'text',placeholder:'ลบ',autocomplete:'off'}),err=h('div');
+  const ok=h('button',{type:'button',class:'primary danger',disabled:true,onclick:run},'ยืนยันลบ');
+  c.addEventListener('input',()=>{ok.disabled=c.value.trim()!=='ลบ'});
+  async function run(){
+    ok.disabled=true;err.replaceChildren();
+    try{const r=await rpc('inbox_forget_customer',{p_customer:s.id,p_confirm:c.value.trim()});close();
+      toast(r.mode==='deleted'?'ลบลูกค้าออกจากระบบแล้ว':'ลบข้อมูลส่วนตัวแล้ว');done(r.mode==='deleted')}
+    catch(e){err.replaceChildren(h('div',{class:'note err'},e.message));ok.disabled=c.value.trim()!=='ลบ'}
+  }
+  ov.append(h('div',{class:'sheet'},sheetHead('ลบข้อมูลส่วนตัวลูกค้า',close),
+    h('div',{class:'note err'},h('b',null,'ย้อนกลับไม่ได้'),h('div',null,orderCount===0?'จะลบ “'+s.display_name+'” ออกจากระบบถาวร':'จะล้างชื่อ เบอร์ ที่อยู่ และลิงก์แชทของ “'+s.display_name+'” รวมถึงที่อยู่จัดส่งใน '+orderCount+' ออเดอร์ — ตัวเลขยอดขายยังอยู่')),
+    h('label',{class:'fld'},h('span',null,'พิมพ์คำว่า ลบ เพื่อยืนยัน'),c),err,ok));
+  ov.onclick=e=>{if(e.target===ov)close()};document.body.append(ov);c.focus();
+}
+// Owner: customers that are probably the same person (same phone, or same handle on one channel); keep the first.
+function openCustomerDuplicates(changed){
+  const layer=h('div',{class:'overlay viewer filelayer'}),close=()=>layer.remove();
+  const body=h('div',{class:'ordersbody full aibody'});
+  layer.append(h('div',{class:'pickhead'},h('b',null,'ลูกค้าซ้ำ'),closeBtn(close,true)),body);document.body.append(layer);
+  let groups=null,error='',busy=false;
+  function draw(){
+    const intro=h('div',{class:'meta',style:'display:block'},'เบอร์ตรงกัน หรือ @handle ตรงกันในช่องทางเดียวกัน — กด รวมเข้า เพื่อย้ายออเดอร์ทั้งหมดไปไว้ที่คนที่เก็บไว้');
+    if(!groups){body.replaceChildren(intro,error?h('div',{class:'note err'},error):h('div',{class:'spin'}));return}
+    body.replaceChildren(intro,...(error?[h('div',{class:'note err'},error)]:[]),...(groups.length?groups.map(g=>{const keep=g.customers[0];
+      return h('div',{class:'ocard'},h('small',{class:'meta'},g.kind==='phone'?'เบอร์เดียวกัน':'@handle เดียวกัน'),...g.customers.map(c=>h('div',{class:'dupe'},
+        h('div',{class:'cmain'},h('b',null,c.display_name),h('small',null,[CHANNEL[c.channel]||c.channel,c.phone,c.channel_handle?'@'+c.channel_handle:null].filter(Boolean).join(' · '))),
+        h('div',{class:'cside'},h('small',null,c.order_count+' ออเดอร์'),c.id===keep.id?h('span',{class:'wtag',style:'--c:var(--ok)'},'เก็บไว้'):
+          h('button',{type:'button',class:'sumbtn small',disabled:busy,onclick:()=>merge(c,keep)},'รวมเข้า '+keep.display_name)))))}):[h('div',{class:'empty small'},'ไม่พบลูกค้าซ้ำ')]));
+  }
+  async function load(){try{groups=await rpc('inbox_customer_duplicates',{});error=''}catch(e){error=e.message}draw()}
+  async function merge(from,into){
+    if(!confirm('รวมลูกค้า?\n\nย้ายออเดอร์ของ “'+from.display_name+'” ไปไว้ที่ “'+into.display_name+'” แล้วซ่อนรายชื่อเดิม — ย้อนกลับไม่ได้'))return;
+    busy=true;draw();
+    try{const r=await rpc('inbox_merge_customers',{p_from:from.id,p_into:into.id});toast('รวมลูกค้าแล้ว — ย้าย '+r.moved+' ออเดอร์');changed&&changed()}
+    catch(e){toast(e.message)}
+    busy=false;await load();
   }
   draw();load();
 }
