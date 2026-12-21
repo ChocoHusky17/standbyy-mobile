@@ -1844,6 +1844,7 @@ async function openOrderDetail(id){
       nodes.push(shippingBlock(d,draw));
       nodes.push(artworkBlock(d,draw));
       nodes.push(trackingLinkBlock(d));
+      nodes.push(documentsBlock(d));
       if(!o.fromChat&&d.conversation_id&&conv(d.conversation_id))nodes.push(h('button',{type:'button',class:'menuitem',onclick:()=>{S.ord=null;openChat(d.conversation_id)}},'💬 เปิดแชทลูกค้า'));
       body.replaceChildren(...nodes.filter(Boolean));
     }catch(e){body.replaceChildren(h('div',{class:'empty'},e.message))}
@@ -2138,6 +2139,175 @@ function timelineBlock(d,redraw){
     row('วันส่งของ','ship_by_planned',reached('shipped')),
     row('วันใช้งาน','needed_by_date',d.status==='done'),
     h('div',{class:'meta'},'แตะวันที่เพื่อเลื่อน วันที่เกิดขึ้นจริงแล้วเลื่อนไม่ได้'));
+}
+// ---- order documents: ใบเสนอราคา / ใบแจ้งหนี้ / ใบเสร็จรับเงิน, the same A4 layout as the Mac app (the shop's Canva
+// template, FC Minimal, shop details from inbox_order_document). Drawn on a canvas, saved as a one-page PDF.
+const DOC_KINDS={
+  quotation:{title:'Quotation',thai:'ใบเสนอราคา',sub:'ใบเสนอราคา',prefix:'QUO',num:'Document No.',signer:'ผู้เสนอราคา'},
+  invoice:{title:'Invoice',thai:'ใบแจ้งหนี้',sub:'เอกสารใบแจ้งหนี้',prefix:'INV',num:'Invoice No.',signer:'ผู้รับเงิน'},
+  receipt:{title:'Receipt',thai:'ใบเสร็จรับเงิน',sub:'ใบเสร็จรับเงิน',prefix:'REC',num:'Receipt No.',signer:'ผู้รับเงิน'}};
+const TH_MONTHS=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+function docDate(iso){const [y,m,d]=String(iso).slice(0,10).split('-').map(Number);return d+' '+TH_MONTHS[(m||1)-1]+' '+((y||2026)+543)}
+const docMoney=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+'.-';
+function docRows(order){
+  const rows=(order.items||[]).map(i=>({detail:i.product+(i.size?' ขนาด '+i.size:''),note:i.note||'',qty:i.quantity+' ชิ้น',unit:docMoney(i.unit_price),total:Number(i.line_total)}));
+  const ship={ems:'EMS',grab_normal:'Grab',grab_from_customer:'Grab',pickup:'รับที่ร้าน'}[order.shipping_method]||'';
+  if(Number(order.shipping_fee)>0)rows.push({detail:'ค่าจัดส่ง'+(ship?' '+ship:''),note:'',qty:'1',unit:docMoney(order.shipping_fee),total:Number(order.shipping_fee)});
+  if(Number(order.rush_fee)>0)rows.push({detail:'ค่างานเร่ง',note:'',qty:'1',unit:docMoney(order.rush_fee),total:Number(order.rush_fee)});
+  return rows;
+}
+// Draws the page at 595 × 842 pt × scale.
+function drawDocPage(cv,res,data,f,scale){
+  const W=595,H=842,M=34,INK='#1f1a1a',GRAY='#6b6666',WINE='#742923',HEAD='#ededed';
+  cv.width=W*scale;cv.height=H*scale;const c=cv.getContext('2d');c.scale(scale,scale);
+  c.fillStyle='#fff';c.fillRect(0,0,W,H);
+  const F=(size,bold)=>(size*(size>30?1.5:1.25))+'px '+(bold?'FCMinimalBold':'FCMinimal')+',system-ui,sans-serif';
+  const txt=(t,x,y,size,o={})=>{c.font=F(size,o.bold);c.fillStyle=o.color||INK;c.textAlign=o.align||'left';c.textBaseline='top';c.fillText(String(t),x,y)};
+  const wrap=(t,width,size,bold)=>{c.font=F(size,bold);const out=[];for(const para of String(t||'').split('\n')){let line='';
+    for(const ch of [...para]){if(c.measureText(line+ch).width>width&&line){out.push(line);line=ch}else line+=ch}out.push(line)}return out};
+  const hline=(x1,x2,y,w,dash)=>{c.strokeStyle=INK;c.lineWidth=w;c.setLineDash(dash||[]);c.beginPath();c.moveTo(x1,y);c.lineTo(x2,y);c.stroke();c.setLineDash([])};
+  const vline=(x,y1,y2,w)=>{c.strokeStyle=INK;c.lineWidth=w;c.beginPath();c.moveTo(x,y1);c.lineTo(x,y2);c.stroke()};
+  const K=DOC_KINDS[f.kind],shop=data.shop||{},S7=7.6,LH=12;
+  c.fillStyle=WINE;c.fillRect(0,0,W,16);c.fillRect(0,H-22,W,22);
+  let y=32;
+  txt(K.title,M,y-6,36,{bold:true});txt(K.sub,M,y+50,12,{color:WINE});
+  if(res&&res.logo){const lw=96,lh=lw*res.logo.height/res.logo.width;c.drawImage(res.logo,W-M-lw,y+4,lw,lh)}
+  y+=76;
+  // a label with a wrapped value beside it; returns the height used
+  const pair=(label,value,x,yy,lw,vw)=>{txt(label,x,yy,S7,{bold:true});const ls=wrap(value||'-',vw,S7);ls.forEach((l,i)=>txt(l,x+lw,yy+i*LH,S7,{color:GRAY}));return Math.max(1,ls.length)*LH+3};
+  const rpair=(label,value,yy)=>{txt(label,W-M-200,yy,S7,{bold:true});txt(value||'-',W-M,yy,S7,{color:GRAY,align:'right'});return LH+3};
+  const leftW=W-2*M-200-16;
+  let ly=y,ry=y;
+  ly+=pair('ผู้ออก:',shop.shop_name,M,ly,34,leftW-34);ly+=pair('ที่อยู่:',shop.address,M,ly,34,leftW-34);
+  ry+=rpair('เลขประจำตัวผู้เสียภาษี:',shop.tax_id,ry);ry+=rpair('จัดทำโดย:',shop.prepared_by,ry);ry+=rpair('Phone:',shop.phone,ry);ry+=rpair('Email:',shop.email,ry);
+  y=Math.max(ly,ry)+10;hline(M,W-M,y,1.2,[1.5,2]);y+=12;
+  ly=y;ry=y;
+  ly+=pair('ลูกค้า:',f.customer,M,ly,34,leftW-34);ly+=pair('ที่อยู่:',f.address,M,ly,34,leftW-34);
+  ry+=rpair('วันที่:',docDate(f.date),ry);ry+=rpair(K.num,f.number,ry);
+  y=Math.max(ly,ry)+6;
+  y+=pair('เลขประจำตัวผู้เสียภาษี:',f.taxId,M,y,82,W-2*M-82);
+  pair('ชื่อผู้ติดต่อ:',f.contact,M,y,82,150);pair('Phone:',f.phone,M+82+150+24,y,28,140);y+=LH+3+12;
+  // table
+  const cols=[44,233,56,62,40,92],xs=[M];cols.forEach(w=>xs.push(xs[xs.length-1]+w));
+  hline(M,W-M,y,1.2);hline(M,W-M,y+2.1,0.6);y+=3;
+  c.fillStyle=HEAD;c.fillRect(M,y,W-2*M,26);
+  ['ลำดับที่','รายละเอียด','จำนวน','ราคา\nต่อหน่วย','อื่นๆ','รวมเป็นเงิน'].forEach((t,i)=>{const ls=t.split('\n');ls.forEach((l,k)=>txt(l,xs[i]+cols[i]/2,y+13-ls.length*5+k*10,S7,{bold:true,align:'center'}))});
+  y+=26;hline(M,W-M,y,0.8);
+  const bodyTop=y,bodyH=f.kind==='invoice'?315:335;let ry2=y+6;
+  docRows(data.order).forEach((r,n)=>{
+    txt(String(n+1).padStart(3,'0'),xs[0]+cols[0]/2,ry2,S7,{align:'center'});
+    const ls=wrap(r.detail,cols[1]-8,S7);ls.forEach((l,i)=>txt(l,xs[1]+4,ry2+i*LH,S7));
+    let rh=ls.length*LH;
+    if(r.note){const ns=wrap(r.note,cols[1]-8,6.5);ns.forEach((l,i)=>txt(l,xs[1]+4,ry2+rh+i*10,6.5,{color:GRAY}));rh+=ns.length*10}
+    txt(r.qty,xs[2]+cols[2]/2,ry2,S7,{align:'center'});txt(r.unit,xs[4]-4,ry2,S7,{align:'right'});txt(docMoney(r.total),xs[6]-4,ry2,S7,{align:'right'});
+    ry2+=rh+4;
+  });
+  for(let i=1;i<cols.length;i++)vline(xs[i],bodyTop,bodyTop+bodyH,0.6);
+  y=bodyTop+bodyH;hline(M,W-M,y,0.8);
+  // summary
+  const rowsTotal=docRows(data.order).reduce((n,r)=>n+r.total,0),disc=Number(data.order.discount_amount||0);
+  const after=Math.max(0,rowsTotal-disc),wh=f.withholding?Math.round(after*3)/100:0,grand=after-wh;
+  const sx=W-M-251;txt('หมายเหตุ:',M,y+6,S7,{bold:true});wrap(f.note,sx-M-10,S7).forEach((l,i)=>txt(l,M,y+6+LH+i*LH,S7,{color:GRAY}));
+  const srow=(label,value,bold)=>{const hh=bold?22:18;if(bold){c.fillStyle=HEAD;c.fillRect(sx,y,251,hh)}
+    txt(label,sx+150,y+(hh-10)/2,S7,{bold,align:'right'});vline(sx+158,y,y+hh,0.6);txt(value,W-M-8,y+(hh-(bold?12:10))/2,bold?9.5:S7,{bold,align:'right'});y+=hh;
+    if(!bold){c.strokeStyle='rgba(31,26,26,.6)';c.lineWidth=0.5;c.beginPath();c.moveTo(sx,y);c.lineTo(W-M,y);c.stroke()}};
+  srow('ราคารวมสินค้า (บาท)',docMoney(rowsTotal));
+  if(disc>0)srow('ส่วนลด',docMoney(disc));
+  if(f.withholding)srow('หัก ณ ที่จ่าย 3%',docMoney(wh));
+  srow('จำนวนเงินรวมทั้งสิ้น (บาท)',docMoney(grand),true);
+  y+=6;hline(M,W-M,y,1.2);hline(M,W-M,y+2.1,0.6);y+=10;
+  // payment
+  const py=y;txt('ข้อมูลการชำระเงิน:',M,y,S7,{bold:true});y+=LH+4;
+  txt(' - ชื่อบัญชี '+(shop.account_name||''),M,y,S7,{color:GRAY});y+=LH;
+  txt(' - '+(shop.bank||'')+' เลขที่บัญชี '+(shop.account_no||''),M,y,S7,{color:GRAY});y+=LH+6;
+  const otherOn=(f.kind==='receipt'&&f.payment==='other')||(f.kind==='invoice'&&!!f.due);
+  const otherDetail=f.kind==='receipt'&&f.payment==='other'?f.paymentDetail:f.kind==='invoice'&&f.due?'ชำระภายใน '+docDate(f.due)+'\n(โอนเข้าบัญชีที่แจ้งไว้เมื่อครบกำหนด)':'';
+  const check=(on,label,detail)=>{c.strokeStyle=INK;c.lineWidth=0.8;c.strokeRect(M,y+1,8,8);
+    if(on){c.lineWidth=1.2;c.beginPath();c.moveTo(M+1.5,y+5);c.lineTo(M+3.5,y+7.5);c.lineTo(M+7,y+2.5);c.stroke()}
+    txt(label,M+14,y,S7);let dy=y;
+    if(detail){wrap(detail,180,S7).forEach(l=>{txt(l,M+58,dy,S7,{color:GRAY});dy+=LH})}
+    txt('รายละเอียดเพิ่มเติม',M+58,dy,6.2,{color:GRAY});hline(M+58+62,M+58+182,dy+8,0.6,[1,1.5]);y=dy+LH+1};
+  check(f.kind==='receipt'&&f.payment==='cash','เงินสด:','');
+  check(f.kind==='receipt'&&f.payment==='transfer','เงินโอน:',f.kind==='receipt'&&f.payment==='transfer'?f.paymentDetail:'');
+  check(otherOn,'อื่นๆ',otherDetail);
+  const cx=W-M-85;let sy=Math.max(py,y-70);
+  txt(K.signer,cx,sy,S7,{align:'center'});hline(cx-60,cx+60,sy+30,0.6,[1,1.5]);
+  txt('( '+(shop.prepared_by||'')+' )',cx,sy+36,S7,{color:GRAY,align:'center'});
+  c.font=F(S7,true);const a=c.measureText('วันที่ ').width;c.font=F(S7);const b=c.measureText(docDate(f.date)).width;
+  txt('วันที่ ',cx-(a+b)/2,sy+54,S7,{bold:true});txt(docDate(f.date),cx-(a+b)/2+a,sy+54,S7,{color:GRAY});
+  return y;
+}
+// A one-page A4 PDF holding the page as a JPEG.
+async function canvasPdf(cv){
+  const jpg=new Uint8Array(await (await new Promise(r=>cv.toBlob(r,'image/jpeg',0.92))).arrayBuffer());
+  const enc=new TextEncoder(),parts=[],offs=[];let len=0;
+  const add=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length};
+  const obj=(n,body,stream)=>{offs[n]=len;add(n+' 0 obj\n'+body);if(stream){add('stream\n');add(stream);add('\nendstream')}add('\nendobj\n')};
+  const draw='q 595 0 0 842 0 0 cm /Im0 Do Q';
+  add('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+  obj(4,'<< /Type /XObject /Subtype /Image /Width '+cv.width+' /Height '+cv.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpg.length+' >>\n',jpg);
+  obj(5,'<< /Length '+draw.length+' >>\n',enc.encode(draw));
+  const xref=len;
+  add('xref\n0 6\n0000000000 65535 f \n'+[1,2,3,4,5].map(n=>String(offs[n]).padStart(10,'0')+' 00000 n \n').join(''));
+  add('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+  return new Blob(parts,{type:'application/pdf'});
+}
+// Fill in the details, preview, then share/save the PDF (or send it to the customer in the order's LINE chat).
+async function openDocument(d,kind){
+  const K=DOC_KINDS[kind];
+  const layer=h('div',{class:'overlay viewer filelayer'});
+  const body=h('div',{class:'ordersbody full'},h('div',{class:'empty'},'กำลังโหลดข้อมูลออเดอร์…'));
+  layer.append(h('div',{class:'pickhead'},h('b',null,K.thai+' '+d.order_no),closeBtn(()=>layer.remove(),true)),body);
+  document.body.append(layer);
+  let res,data;
+  try{[res,data]=await Promise.all([loadFonts().catch(()=>null),rpc('inbox_order_document',{p_order:d.id})]);
+    await Promise.all([document.fonts.load('10px FCMinimal','ก'),document.fonts.load('10px FCMinimalBold','ก')]).catch(()=>{})}
+  catch(e){body.replaceChildren(h('div',{class:'empty'},'โหลดข้อมูลออเดอร์ไม่สำเร็จ: '+e.message));return}
+  const o=data.order;
+  const f={kind,number:K.prefix+'-'+o.order_no,date:todayInput(),customer:o.customer||'',taxId:'',address:o.address||'',contact:o.customer_display||'',phone:o.phone||'',
+    withholding:false,note:'',payment:'transfer',paymentDetail:'',due:''};
+  const inp=(key,attrs)=>{const e=h(attrs&&attrs.rows?'textarea':'input',Object.assign({type:'text'},attrs||{}));e.value=f[key]||'';e.oninput=()=>{f[key]=e.value;redraw()};return e};
+  const fld=(t,el)=>h('label',{class:'fld'},h('span',null,t),el);
+  const wh=h('input',{type:'checkbox',onchange:()=>{f.withholding=wh.checked;redraw()}});
+  const hasDue=h('input',{type:'checkbox'}),due=h('input',{type:'date',value:new Date(Date.now()+7*864e5).toLocaleDateString('en-CA',{timeZone:tz})});
+  const syncDue=()=>{f.due=hasDue.checked?due.value:'';due.style.display=hasDue.checked?'':'none';redraw()};hasDue.onchange=syncDue;due.onchange=syncDue;due.style.display='none';
+  const pay=h('select',{onchange:()=>{f.payment=pay.value;redraw()}},[['transfer','เงินโอน'],['cash','เงินสด'],['other','อื่นๆ']].map(([v,t])=>h('option',{value:v},t)));
+  const cv=h('canvas',{class:'docpreview','aria-label':'ตัวอย่าง'+K.thai});
+  let t=null;function redraw(){clearTimeout(t);t=setTimeout(()=>drawDocPage(cv,res,data,f,1.6),120)}
+  const err=h('div',{class:'note err',style:'display:none'});
+  const make=async()=>{const big=document.createElement('canvas');drawDocPage(big,res,data,f,3);return canvasPdf(big)};
+  const name=()=>f.number.replace(/[\/\\:*?"<>|]/g,'-')+'.pdf';
+  const share=h('button',{type:'button',class:'primary'},'แชร์ / บันทึก PDF');
+  share.onclick=async()=>{err.style.display='none';share.disabled=true;
+    try{fileSheet({file_name:name()},await make())}catch(e){err.textContent='สร้าง PDF ไม่สำเร็จ: '+e.message;err.style.display=''}finally{share.disabled=false}};
+  const chat=d.conversation_id&&S.open===d.conversation_id&&/^line:/.test(S.open)?S.open:null;
+  const send=chat?h('button',{type:'button',class:'sumbtn'},'ส่ง PDF ให้ลูกค้าในแชท'):null;
+  if(send)send.onclick=async()=>{err.style.display='none';send.disabled=true;
+    try{const pdf=await make();askSendFiles([new File([pdf],name(),{type:'application/pdf'})])}catch(e){err.textContent='สร้าง PDF ไม่สำเร็จ: '+e.message;err.style.display=''}finally{send.disabled=false}};
+  body.replaceChildren(
+    h('div',{class:'docwrap'},cv),
+    h('div',{class:'ocard'},
+      fld('เลขที่เอกสาร',inp('number')),
+      fld('วันที่เอกสาร',(()=>{const e=h('input',{type:'date',value:f.date});e.onchange=()=>{if(e.value){f.date=e.value;redraw()}};return e})()),
+      fld('ลูกค้า / ชื่อบริษัท',inp('customer')),
+      fld('เลขประจำตัวผู้เสียภาษีของลูกค้า',inp('taxId',{placeholder:'ถ้ามี',inputmode:'numeric'})),
+      fld('ที่อยู่ลูกค้า',inp('address',{rows:3})),
+      fld('ชื่อผู้ติดต่อ',inp('contact')),fld('Phone',inp('phone',{inputmode:'tel'})),
+      h('label',{class:'chk'},wh,' หัก ณ ที่จ่าย 3%'),
+      kind==='invoice'?h('label',{class:'chk'},hasDue,' กำหนดวันชำระ'):null,kind==='invoice'?due:null,
+      kind==='receipt'?fld('รับชำระโดย',pay):null,
+      kind==='receipt'?fld('รายละเอียดการชำระ',inp('paymentDetail',{placeholder:'เช่น วันที่โอน'})):null,
+      fld('หมายเหตุ',inp('note',{rows:2}))),
+    err,share,send,
+    h('div',{class:'meta'},'ข้อมูลร้าน (ที่อยู่ เลขผู้เสียภาษี บัญชีธนาคาร) มาจากตั้งค่าเอกสารของร้าน'));
+  drawDocPage(cv,res,data,f,1.6);
+}
+function documentsBlock(d){
+  const b=k=>h('button',{type:'button',class:'menuitem withicon',onclick:()=>openDocument(d,k)},icon('file'),DOC_KINDS[k].thai+' ('+DOC_KINDS[k].title+')');
+  return h('div',{class:'ocard'},h('b',null,'เอกสาร'),b('quotation'),b('invoice'),b('receipt'));
 }
 
 // ---- orders linked to this chat
