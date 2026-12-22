@@ -589,3 +589,5 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 .custrowitem>.avatar.sm{margin-right:10px}
 /* v69 links in messages */
 .msglink{color:inherit;text-decoration:underline;word-break:break-all}
+/* v70 long values (tracking links) wrap inside the row */
+.kv span{flex-shrink:0;white-space:nowrap}.kv b{min-width:0;overflow-wrap:anywhere}

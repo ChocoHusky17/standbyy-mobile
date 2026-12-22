@@ -791,7 +791,7 @@ async function saveShipFromMsg(chat,text,tracking){
   const val=h('textarea',{rows:tracking?2:4,placeholder:tracking?'เลขพัสดุหรือลิงก์ติดตามพัสดุ':'ที่อยู่ผู้รับ'});
   val.value=tracking?((text.match(/https?:\/\/[^\s]+/i)||[])[0]||text.trim()):text;
   const save2cust=h('input',{type:'checkbox',checked:true});
-  const old=h('div',{class:'meta'}),err=h('div',{class:'note err',style:'display:none'});
+  const old=h('div',{class:'meta',style:'overflow-wrap:anywhere'}),err=h('div',{class:'note err',style:'display:none'});
   const go=h('button',{type:'button',class:'go'},tracking?'บันทึกเลขพัสดุ':'บันทึกที่อยู่'),cancel=h('button',{type:'button',onclick:()=>ov.remove()},'ยกเลิก');
   let info=null;
   const check=()=>{const v=val.value.trim();go.disabled=!info||!v||(tracking&&v.length>TRACK_MAX);
@@ -4053,7 +4053,7 @@ function orderCard(o,noTop){
     noTop?null:h('div',{class:'otop'},h('b',null,o.order_no),h('span',{class:'chip'},STATUS[o.status]||'ไม่ทราบสถานะ')),
     row('ชำระเงิน',PAY[o.payment_status]||'ยังไม่ชำระ'),
     row('วันส่งของ',dateTh(o.needed_by_date)),
-    row('จัดส่ง',SHIP[o.shipping_method]||'รอคอนเฟิร์ม'),o.tracking_no?row('เลขพัสดุ',o.tracking_no):null,
+    row('จัดส่ง',SHIP[o.shipping_method]||'รอคอนเฟิร์ม'),o.tracking_no?row('เลขพัสดุ',linkText(o.tracking_no)):null,
     h('div',{class:'items'},(o.items||[]).map(i=>h('div',{class:'item'},h('span',null,i.product_name+' '+(i.size_label||'')+' × '+i.quantity),h('span',null,baht(i.line_total))))),
     o.discount_amount?row(discountLabel(o),'-'+baht(o.discount_amount)):null,
     o.rush_fee?row('ค่างานด่วน',baht(o.rush_fee)):null,
