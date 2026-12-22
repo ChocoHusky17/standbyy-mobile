@@ -587,3 +587,5 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 .teamcase .tc{display:flex;align-items:center;gap:8px}
 .teamcase .avatar.sm{width:24px;height:24px;font-size:11px}
 .custrowitem>.avatar.sm{margin-right:10px}
+/* v69 links in messages */
+.msglink{color:inherit;text-decoration:underline;word-break:break-all}

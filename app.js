@@ -601,7 +601,25 @@ function jumpTo(id){
 }
 // LINE emoji inside a customer's text (migration 115): LINE says where each sits (UTF-16 index and length) and which
 // picture it is. One whose range is out of bounds, overlaps another or does not cover "(…)" alt text stays as text.
-function emojiText(body,emojis){
+// web addresses in message text open in a new tab (trailing punctuation stays text)
+const URL_RE=/\b(?:https?:\/\/|www\.)[^\s<>"'“”]+/gi;
+function linkText(s){
+  if(typeof s!=='string'||!/https?:\/\/|www\./i.test(s))return [s];
+  const out=[];let at=0;
+  for(const mt of s.matchAll(URL_RE)){
+    let u=mt[0];const trail=(u.match(/[.,!?;:)\]}>…]+$/)||[''])[0];
+    if(trail&&!(trail.startsWith(')')&&u.includes('(')))u=u.slice(0,u.length-trail.length);
+    if(!u)continue;
+    if(mt.index>at)out.push(s.slice(at,mt.index));
+    const href=/^www\./i.test(u)?'https://'+u:u;
+    out.push(h('a',{class:'msglink',href,target:'_blank',rel:'noopener noreferrer',onclick:e=>e.stopPropagation()},u));
+    at=mt.index+u.length;
+  }
+  if(at<s.length)out.push(s.slice(at));
+  return out;
+}
+function emojiText(body,emojis){return emojiParts(body,emojis).flatMap(x=>typeof x==='string'?linkText(x):[x])}
+function emojiParts(body,emojis){
   if(!Array.isArray(emojis)||!emojis.length)return [body];
   const out=[];let at=0;
   for(const e of [...emojis].sort((a,b)=>a.index-b.index)){
@@ -4048,13 +4066,13 @@ function orderCard(o,noTop){
 function mentionBody(m){
   // @names that were picked as mentions open that customer's chat
   const names=(m.mentions||[]).filter(x=>x&&x.name);
-  if(!names.length)return m.body;
+  if(!names.length)return linkText(m.body||'');
   const parts=[];let rest=m.body;
   while(rest){
     let best=null;
     for(const x of names){const i=rest.indexOf('@'+x.name);if(i>=0&&(!best||i<best.i))best={i,x}}
-    if(!best){parts.push(rest);break}
-    if(best.i)parts.push(rest.slice(0,best.i));
+    if(!best){parts.push(...linkText(rest));break}
+    if(best.i)parts.push(...linkText(rest.slice(0,best.i)));
     const x=best.x;parts.push(h('button',{type:'button',class:'mention',onclick:()=>{closeTeam();openChat(x.conversation)}},'@'+x.name));
     rest=rest.slice(best.i+x.name.length+1);
   }
