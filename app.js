@@ -23,15 +23,18 @@ function toast(t){const e=h('div',{class:'toast'},t);document.body.append(e);set
 function uuid(){return crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16)})}
 function ts(v){if(v==null)return null;if(typeof v==='number')return v>1e12?v:v*1000;const d=Date.parse(v);return isNaN(d)?null:d}
 const tz='Asia/Bangkok';
-function dayKey(ms){return new Date(ms).toLocaleDateString('en-CA',{timeZone:tz})}
+const fmtCache=new Map();
+function fmt(loc,o){const k=loc+JSON.stringify(o);let f=fmtCache.get(k);if(!f)fmtCache.set(k,f=new Intl.DateTimeFormat(loc,Object.assign({timeZone:tz},o)));return f}
+const DAY={year:'numeric',month:'2-digit',day:'2-digit'};
+function dayKey(ms){return fmt('en-CA',DAY).format(ms)}
 // Like LINE: วันนี้, เมื่อวาน, or 17 พ.ย. (อ.) (with the year when not this year).
 function dayLabel(ms){const k=dayKey(ms);if(k===dayKey(Date.now()))return 'วันนี้';if(k===dayKey(Date.now()-864e5))return 'เมื่อวาน';
-  const d=new Date(ms),o={timeZone:tz,calendar:'gregory'};
-  const dm=d.toLocaleDateString('th-TH',{...o,day:'numeric',month:'short'}),wd={Sun:'อา.',Mon:'จ.',Tue:'อ.',Wed:'พ.',Thu:'พฤ.',Fri:'ศ.',Sat:'ส.'}[d.toLocaleDateString('en-US',{timeZone:tz,weekday:'short'})]||'';
-  const y=d.toLocaleDateString('en-CA',{timeZone:tz,year:'numeric'}),thisYear=new Date().toLocaleDateString('en-CA',{timeZone:tz,year:'numeric'});
+  const o={calendar:'gregory'};
+  const dm=fmt('th-TH',{...o,day:'numeric',month:'short'}).format(ms),wd={Sun:'อา.',Mon:'จ.',Tue:'อ.',Wed:'พ.',Thu:'พฤ.',Fri:'ศ.',Sat:'ส.'}[fmt('en-US',{weekday:'short'}).format(ms)]||'';
+  const y=fmt('en-CA',{year:'numeric'}).format(ms),thisYear=fmt('en-CA',{year:'numeric'}).format(Date.now());
   return dm+(y!==thisYear?' '+y:'')+' ('+wd+')'}
-function hm(ms){return new Date(ms).toLocaleTimeString('th-TH',{timeZone:tz,hour:'2-digit',minute:'2-digit',hour12:false})}
-function listTime(ms){if(ms==null)return '';return dayKey(ms)===dayKey(Date.now())?hm(ms):new Date(ms).toLocaleDateString('th-TH',{timeZone:tz,day:'numeric',month:'short'})}
+function hm(ms){return fmt('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false}).format(ms)}
+function listTime(ms){if(ms==null)return '';return dayKey(ms)===dayKey(Date.now())?hm(ms):fmt('th-TH',{day:'numeric',month:'short'}).format(ms)}
 
 // ---- session / network
 function loadSession(){try{const s=JSON.parse(store(true)||'null');return s&&s.token&&s.publicKey?s:null}catch(e){return null}}
@@ -80,7 +83,7 @@ function logout(expired){
 function logoutNow(expired){
   try{Object.keys(localStorage).filter(k=>k.startsWith('standbyy.cdraft.')||k.startsWith('standbyy.draft.')).forEach(k=>localStorage.removeItem(k))}catch(e){}
   nav.reset();
-  clearInterval(S.pollTimer);S.pollTimer=null;saveSession(null);S.state=null;S.revision=0;S.open=null;S.chat=null;
+  clearInterval(S.pollTimer);S.pollTimer=null;saveSession(null);S.state=null;S.buckets={};S.pending=null;S.revision=0;S.open=null;S.chat=null;
   renderLogin(expired?'การเข้าสู่ระบบหมดอายุ กรุณาเข้าสู่ระบบใหม่':'');
 }
 
@@ -165,6 +168,29 @@ function pullRefresh(el,fn){
   el.addEventListener('touchend',()=>{el.classList.remove('pulling');if(y0!=null&&dy>70){toast('กำลังรีเฟรช…');fn()}y0=null;dy=0});
 }
 
+// ---- iPhone keyboard: iOS slides the whole page up to show the box being typed in and may leave it there after the
+// keyboard closes (an empty screen). While typing in a page, the app takes the space above the keyboard; otherwise
+// the page is always put back at the top. Pop-up sheets keep iOS's own behaviour while typed in.
+try{history.scrollRestoration='manual'}catch(e){}
+function fitView(){
+  const vv=window.visualViewport,doc=document.documentElement;if(!vv||vv.scale>1.01)return;
+  const a=document.activeElement,field=a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName),inApp=field&&root.contains(a);
+  if(field&&!inApp)return;
+  const kb=inApp&&doc.clientHeight-vv.height>120,ch=S.chat,want=kb?Math.round(vv.height)+'px':'';
+  if(root.style.height!==want){
+    const stick=ch&&ch.els&&ch.stick;if(ch)ch.fitting=true;
+    doc.classList.toggle('kb',!!kb);root.style.height=want;
+    if(stick)ch.els.msgs.scrollTop=ch.els.msgs.scrollHeight;
+    if(kb&&!(ch&&ch.els))a.scrollIntoView({block:'nearest'});
+    if(ch)requestAnimationFrame(()=>{ch.fitting=false});
+  }
+  if((window.scrollY||vv.offsetTop>0)&&doc.scrollHeight<=doc.clientHeight+1)window.scrollTo(0,0);
+}
+const fitSoon=()=>{requestAnimationFrame(fitView);setTimeout(fitView,120);setTimeout(fitView,400)};
+if(window.visualViewport){visualViewport.addEventListener('resize',fitView);visualViewport.addEventListener('scroll',fitView)}
+['focusin','focusout','pageshow','orientationchange','popstate'].forEach(n=>window.addEventListener(n,fitSoon));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)fitSoon()});
+
 // ---- login
 function renderLogin(msg){
   const id=h('input',{type:'text',placeholder:'ชื่อผู้ใช้',autocomplete:'username',autocapitalize:'none',autocorrect:'off',spellcheck:'false'});
@@ -189,20 +215,43 @@ function renderLogin(msg){
 // ---- state polling
 function conv(id){return S.state&&S.state.conversations.find(c=>c.id===id)}
 function adminName(id){const a=S.state&&S.state.admins&&S.state.admins.find(x=>x.id===id);return a?a.name:id}
-let polling=false;
-async function poll(force){
-  // One poll at a time; a forced one (opening the app, coming back online) still waits its turn.
-  if(polling){if(force)S.pollAgain=true;return}
-  polling=true;
+let polling=null,pollNext=null;
+// One poll at a time. A forced one asked for while another runs waits for it and then runs, and its caller waits
+// for that fresh answer (a send that retries needs the chat's new version, not the old one).
+function poll(force){
+  if(polling){
+    if(!force)return polling;
+    if(!pollNext)pollNext=polling.then(()=>{pollNext=null;return S.session?poll(true):undefined});
+    return pollNext;
+  }
+  polling=pollOnce(force).finally(()=>{polling=null});
+  return polling;
+}
+// The list comes in 32 groups of chats (migration 126): only groups that changed are sent again.
+async function pollState(force){
+  const p_revision=force?'':String(S.revision||'');
+  if(S.noDelta)return rpc('inbox_poll_summary',{p_revision});
+  const known={};if(S.state)for(const b in S.buckets||{})known[b]=S.buckets[b].h;
+  let r;
+  try{r=await rpc('inbox_poll_delta',{p_revision,p_buckets:known})}
+  catch(e){if(e.status!==404)throw e;S.noDelta=true;return rpc('inbox_poll_summary',{p_revision})}
+  if(r.state){
+    const next={};
+    for(const b in r.buckets||{}){const g=r.buckets[b];next[b]=g.list?g:S.buckets[b]}
+    S.buckets=next;r.state.conversations=Object.values(next).flatMap(g=>g.list);
+  }
+  return r;
+}
+async function pollOnce(force){
   try{
-    const r=await rpc('inbox_poll_summary',{p_revision:force?0:S.revision});
+    const session=S.session,r=await pollState(force);
+    if(S.session!==session&&(!S.session||!session||S.session.id!==session.id))return;
     if(r.state){S.state=r.state;S.revision=r.revision}
     if(S.state&&r.waits)for(const c of S.state.conversations)if(r.waits[c.id]!=null)c.waiting_seconds=r.waits[c.id];
     loadOrderStatuses();
     if(S.team)updateTeam();else if(S.ord||S.ph){}else if(S.open)updateChat();else{renderList();if(S.teamTick++%3===0)teamPeek()}
     updateTitle();netState(true);notifJump();
   }catch(e){if(e.status!==401){showNetErr(e);netState(false)}}
-  finally{polling=false;if(S.pollAgain){S.pollAgain=false;if(S.session)setTimeout(()=>poll(true),0)}}
 }
 // Tapping a push notification: if exactly one chat has something new for me (mine or free), open it.
 function notifJump(){
@@ -234,7 +283,7 @@ async function checkQuota(){
 setInterval(()=>{if(!document.hidden&&S.session)checkQuota()},10*60*1000);
 function startApp(){
   loadFonts().then(()=>document.body.classList.add('brandfont')).catch(()=>{});
-  S.revision=0;S.state=null;S.open=null;renderList();poll(true);checkUpdate();checkQuota();
+  S.revision=0;S.state=null;S.buckets={};S.open=null;renderList();poll(true);checkUpdate();checkQuota();
   clearInterval(S.pollTimer);S.pollTimer=setInterval(()=>{if(!document.hidden)poll()},4500);
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.session){poll();checkUpdate();checkQuota()}});
@@ -438,26 +487,39 @@ async function openChat(id){
   nav.push(closeChatNow,null);
   S.open=id;listEls=null;
   S.chat={id,messages:[],hasMore:false,loading:true,els:null};
+  if(S.pending&&S.pending.sent)S.pending=null;
   buildChat();
+  return loadChat(S.chat);
+}
+// The first page of a chat. The answer belongs to the chat that asked for it: another one may be open by now.
+async function loadChat(ch){
+  if(ch.busy)return;ch.busy=true;ch.failed=false;
+  if(!ch.els.msgs.querySelector('.skel'))ch.els.msgs.replaceChildren(...skel(6,'msg'));
   try{
-    const p=await rpc('inbox_message_page',{p_id:id});
-    S.chat.messages=p.messages;S.chat.hasMore=p.has_more;S.chat.loading=false;
+    const p=await rpc('inbox_message_page',{p_id:ch.id});
+    if(S.chat!==ch)return;
+    ch.messages=p.messages;ch.hasMore=p.has_more;ch.loading=false;
     // The first message I have not read yet gets a divider and the chat opens there.
-    const c=conv(id),unread=c?c.unread_count||0:0;
+    const c=conv(ch.id),unread=c?c.unread_count||0:0;
     if(unread>0){const inb=p.messages.filter(m=>m.direction==='inbound');
-      const first=unread>=inb.length?inb[0]:inb[inb.length-unread];if(first&&unread<=inb.length)S.chat.unreadFromId=first.id}
+      const first=unread>=inb.length?inb[0]:inb[inb.length-unread];if(first&&unread<=inb.length)ch.unreadFromId=first.id}
     drawMessages(true);markRead();
-  }catch(e){if(S.chat)noteChat(e.message)}
+  }catch(e){
+    // Not left blank: says so, retries by itself on the next successful poll, and has a button.
+    if(S.chat===ch){ch.failed=true;ch.els.msgs.replaceChildren(h('div',{class:'empty'},'โหลดข้อความไม่สำเร็จ: '+(e.message||'')),h('button',{type:'button',class:'older',onclick:()=>loadChat(ch)},'ลองใหม่'))}
+  }finally{ch.busy=false}
 }
 function closeChatNow(){
-  if(S.chat&&S.chat.els)saveDraft(S.open,S.chat.els.ta.value);
-  S.open=null;S.chat=null;S.ord=null;S.restoreScroll=true;renderList();poll(true);
+  if(S.chat&&S.chat.els&&!(pendingFor(S.open)&&!S.chat.els.ta.value))saveDraft(S.open,S.chat.els.ta.value);
+  S.open=null;S.chat=null;S.ord=null;S.restoreScroll=true;renderList();poll();
 }
 function closeChat(){nav.back(closeChatNow)}
 // unsent text is kept per chat on this phone
 const DRAFT='standbyy.cdraft.';
 function loadDraft(id){try{return localStorage.getItem(DRAFT+id)||''}catch(e){return ''}}
 function saveDraft(id,text){try{if(text)localStorage.setItem(DRAFT+id,text);else localStorage.removeItem(DRAFT+id)}catch(e){}}
+// A text on its way out. Its draft stays on the phone until the server confirms it, so closing the app cannot lose it.
+function pendingFor(id){const p=S.pending;return p&&p.chat===id?p:null}
 function buildChat(){
   const c=conv(S.open)||{};
   const ta=h('textarea',{rows:1,placeholder:'พิมพ์ข้อความ…',enterkeyhint:'enter',oninput:()=>{ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,120)+'px';refreshSend()}});
@@ -480,14 +542,19 @@ function buildChat(){
     document.body.append(overlay);
   }},icon('plus'));
   const comp=h('div',{class:'composer'},plus,file,docs,ta,send);
-  ta.value=loadDraft(S.open);
-  ta.addEventListener('input',()=>saveDraft(S.open,ta.value));
+  const own=S.chat,pend=pendingFor(own.id),draft=loadDraft(own.id);
+  ta.value=pend&&draft===pend.body?'':draft;
+  ta.addEventListener('input',()=>{saveDraft(own.id,ta.value);if(own.err){own.err='';refreshSend()}});
   if(S.chat.loading)msgs.replaceChildren(...skel(6,'msg'));
   S.chat.els={ta,send,msgs,note,comp,replybar:null,title:h('h1',null,c.customer||'แชท')};
   const down=h('button',{type:'button',class:'downbtn','aria-label':'เลื่อนลงข้อความล่าสุด',onclick:()=>{msgs.scrollTo({top:msgs.scrollHeight,behavior:'smooth'})}},'↓',h('span',{class:'dcount'}));
   S.chat.els.down=down;
   const wrap=h('div',{class:'chatwrap'},msgs,down);
+  // Pictures get their height when they load: stay at the bottom if that is where the reader was.
+  own.stick=true;
+  msgs.addEventListener('load',()=>{if(own.stick)msgs.scrollTop=msgs.scrollHeight},true);
   msgs.addEventListener('scroll',()=>{
+    if(!own.fitting)own.stick=msgs.scrollHeight-msgs.scrollTop-msgs.clientHeight<120;
     const far=msgs.scrollHeight-msgs.scrollTop-msgs.clientHeight>240;
     down.classList.toggle('show',far);
     if(!far&&S.chat){S.chat.newBelow=0;down.querySelector('.dcount').textContent=''}
@@ -517,9 +584,15 @@ function refreshSend(){
     if(why===QUOTA_MSG){const c=conv(S.open);const url=c&&c.line_chat_url&&/^https:\/\/chat\.line\.biz\//.test(c.line_chat_url)?c.line_chat_url:'https://chat.line.biz/';
       e.note.append(h('a',{class:'oalink',href:url,target:'_blank',rel:'noopener noreferrer'},c&&c.line_chat_url?'เปิดแชทนี้ใน LINE OA':'เปิด LINE OA Manager'))}
     e.note.style.display='';
-  }else e.note.style.display='none';
+  }else if(S.chat.err){e.note.textContent=S.chat.err;e.note.className='note err';e.note.style.display=''}
+  else e.note.style.display='none';
 }
-function noteChat(t){const e=S.chat&&S.chat.els;if(e){e.note.textContent=t;e.note.className='note err';e.note.style.display=''}}
+// Kept on the chat, so the next refresh does not hide it; goes away when the admin types again or a send works.
+function noteChat(t,id){
+  if(id&&S.open!==id){toast(t);return}
+  const e=S.chat&&S.chat.els;if(!e)return;
+  S.chat.err=t;e.note.textContent=t;e.note.className='note err';e.note.style.display='';
+}
 // ch.messages is kept in the order pages arrive. Loaded = by sequence (the newest one fetched), shown = by time.
 const maxSeq=list=>list.reduce((a,m)=>m.sequence!=null&&m.sequence>a?m.sequence:a,0);
 const earliestByTime=list=>list.reduce((a,m)=>!a||(ts(m.created)||0)<(ts(a.created)||0)||((ts(m.created)||0)===(ts(a.created)||0)&&m.sequence<a.sequence)?m:a,null);
@@ -527,14 +600,20 @@ function updateChat(){
   const c=conv(S.open);
   if(c&&S.chat&&S.chat.els)S.chat.els.title.replaceChildren(c.customer||'แชท');
   refreshSend();
-  if(!S.chat||S.chat.loading||S.chat.fetching)return;
+  if(!S.chat)return;
+  if(S.chat.loading){if(S.chat.failed)loadChat(S.chat);return}
+  if(S.chat.fetching)return;
   const last=Math.max(maxSeq(S.chat.messages),S.chat.checked||0);
   const m=c&&c.messages&&c.messages[0];
   if(m&&m.sequence!=null&&m.sequence<=last&&(c.unread_count||0)===0)return;
   fetchNew();
 }
-async function fetchNew(){
-  const ch=S.chat;if(!ch||ch.fetching)return;ch.fetching=true;
+function fetchNew(){
+  const ch=S.chat;if(!ch||ch.loading)return Promise.resolve();
+  if(!ch.fetching)ch.fetching=fetchPages(ch).finally(()=>{ch.fetching=null});
+  return ch.fetching;
+}
+async function fetchPages(ch){
   try{
     for(let i=0;i<5;i++){
       const last=Math.max(maxSeq(ch.messages),ch.checked||0);
@@ -552,7 +631,6 @@ async function fetchNew(){
     }
     markRead();
   }catch(e){}
-  finally{ch.fetching=false}
 }
 let lastRead=null;
 function markRead(){
@@ -576,7 +654,7 @@ function loadPic(id,original){
 function picNode(m){
   const img=h('img',{class:'pic',alt:'รูปภาพ',loading:'lazy'});
   const box=h('div',{class:'picbox'},img);
-  const fail=()=>{box.replaceChildren(h('button',{type:'button',class:'older',onclick:()=>{pics.delete(m.id);box.replaceChildren(picNode(m))}},'รูปยังไม่พร้อม แตะเพื่อลองใหม่'))};
+  const fail=()=>{box.replaceChildren(h('button',{type:'button',class:'older','data-fail':'1',onclick:()=>{pics.delete(m.id);box.replaceChildren(picNode(m))}},'รูปยังไม่พร้อม แตะเพื่อลองใหม่'))};
   if(m.media_id){loadPic(m.id).then(u=>{img.src=u;img.onclick=()=>viewPic(u)}).catch(fail)}
   else if(typeof m.body==='string'&&/^https:\/\//.test(m.body)){img.referrerPolicy='no-referrer';img.src=m.body;img.onclick=()=>viewPic(m.body);img.onerror=fail}
   else fail();
@@ -661,29 +739,43 @@ function bubble(m){
   attachMsgGestures(el,m,canQuote);
   return el;
 }
+function pendingArrived(p,ch){return ch.messages.some(m=>m.direction==='outbound'&&(m.sequence==null||m.sequence>p.seq)&&(m.body||'').trim()===p.body)}
 function drawMessages(toBottom){
   const ch=S.chat;if(!ch||!ch.els)return;
   const box=ch.els.msgs;
   const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<120;
   const prevH=box.scrollHeight,prevTop=box.scrollTop;
-  const nodes=[];
-  if(ch.hasMore)nodes.push(h('button',{type:'button',class:'older',onclick:loadOlder},'โหลดข้อความเก่ากว่า'));
+  const nodes=[],old=ch.nodes||new Map(),used=new Map();
+  // A row is reused while its message is the same: rebuilding all of them made pictures flash and the page jump.
+  const keep=(k,sig,make)=>{const hit=old.get(k);const v=hit&&hit.sig===sig&&!hit.el.querySelector('[data-fail]')?hit:{sig,el:make()};used.set(k,v);nodes.push(v.el)};
+  if(ch.hasMore)keep('older','',()=>h('button',{type:'button',class:'older',onclick:loadOlder},'โหลดข้อความเก่ากว่า'));
   let day=null;
+  const byId=new Map(ch.messages.map(m=>[m.id,m]));
   // Shown by time; ch.messages stays in server order (sequence) for paging. Messages typed in LINE OA Manager
   // are imported a little after they were sent.
-  const shown=ch.messages.map((m,i)=>[m,i]).sort((a,b)=>((ts(a[0].created)||Infinity)-(ts(b[0].created)||Infinity))||((a[0].sequence||Infinity)-(b[0].sequence||Infinity))||(a[1]-b[1])).map(x=>x[0]);
+  const shown=ch.messages.map((m,i)=>[m,i,ts(m.created)||Infinity]).sort((a,b)=>(a[2]===b[2]?0:a[2]-b[2])||((a[0].sequence||Infinity)-(b[0].sequence||Infinity))||(a[1]-b[1])).map(x=>x[0]);
   for(const m of shown){
     const t=ts(m.created)||Date.now(),k=dayKey(t);
-    if(k!==day){day=k;nodes.push(h('div',{class:'day'},dayLabel(t)))}
-    if(ch.unreadFromId&&m.id===ch.unreadFromId)nodes.push(h('div',{class:'day newdiv',id:'newdiv'},'ข้อความใหม่'));
-    nodes.push(bubble(m));
+    if(k!==day){day=k;const label=dayLabel(t);keep('d:'+k,label,()=>h('div',{class:'day'},label))}
+    if(ch.unreadFromId&&m.id===ch.unreadFromId)keep('new','',()=>h('div',{class:'day newdiv',id:'newdiv'},'ข้อความใหม่'));
+    keep('m:'+m.id,JSON.stringify([m,m.reply_to?byId.get(m.reply_to)||null:null]),()=>bubble(m));
   }
-  box.replaceChildren(...nodes);
+  const p=pendingFor(ch.id);
+  if(p&&!pendingArrived(p,ch))keep('p:'+p.key,p.sent?'1':'0',()=>h('div',{class:'msg out pending'},h('div',{class:'bubble'},p.body),h('div',{class:'meta'},p.sent?'ส่งแล้ว':'กำลังส่ง…')));
+  ch.nodes=used;
+  let cur=box.firstChild;
+  const want=new Set(nodes);
+  for(const n of nodes){
+    while(cur&&cur!==n&&!want.has(cur)){const x=cur;cur=cur.nextSibling;x.remove()}
+    if(cur===n)cur=cur.nextSibling;else box.insertBefore(n,cur);
+  }
+  while(cur){const x=cur;cur=cur.nextSibling;x.remove()}
   if(ch.keepOffset){box.scrollTop=box.scrollHeight-prevH+prevTop;ch.keepOffset=false}
   else if(toBottom&&ch.unreadFromId&&!ch.jumped&&document.getElementById('newdiv')){ch.jumped=true;box.scrollTop=Math.max(0,document.getElementById('newdiv').offsetTop-70)}
   else if(toBottom||nearBottom)box.scrollTop=box.scrollHeight;
   else{box.scrollTop=prevTop;
     if(ch.lastCount!=null&&ch.messages.length>ch.lastCount&&ch.els&&ch.els.down){ch.newBelow=(ch.newBelow||0)+(ch.messages.length-ch.lastCount);const dc=ch.els.down.querySelector('.dcount');dc.textContent=String(ch.newBelow);ch.els.down.classList.add('show')}}
+  ch.stick=box.scrollHeight-box.scrollTop-box.clientHeight<120;
   ch.lastCount=ch.messages.length;
   botCheck();
 }
@@ -848,26 +940,44 @@ async function openQuick(){
 
 // ---- sending (always confirmed first)
 function askSend(){
-  const e=S.chat.els,body=e.ta.value.trim(),c=conv(S.open);
+  const ch=S.chat,id=ch.id,e=ch.els,body=e.ta.value.trim(),c=conv(id);
   if(!body||sendBlock()||S.sending)return;
-  const requestID=uuid(),reply=S.chat.replyTo;
+  e.ta.blur();
+  const requestID=uuid(),reply=ch.replyTo;
   const go=h('button',{type:'button',class:'go'},'ส่ง'),cancel=h('button',{type:'button'},'ยกเลิก');
   const overlay=h('div',{class:'overlay'},h('div',{class:'sheet'},
     h('h2',null,'ส่งถึง '+(c.customer||'ลูกค้า')+' ทาง LINE?'),reply?h('div',{class:'quote'},'↩ ตอบ: '+reply.snippet):null,h('div',{class:'text'},body),h('div',{class:'actions'},cancel,go)));
   cancel.onclick=()=>overlay.remove();
-  go.onclick=async()=>{
-    go.disabled=cancel.disabled=true;S.sending=true;
-    try{
-      await doSend(S.open,body,requestID,null,reply&&reply.id);
-      overlay.remove();
-      if(S.chat&&S.chat.els){S.chat.els.ta.value='';saveDraft(S.open,'');S.chat.els.ta.style.height='auto';S.chat.replyTo=null;drawReplyBar()}
-      toast('ส่งแล้ว');
-      await poll(true);if(S.chat)fetchNew();
-    }catch(err){
-      overlay.remove();if(err.status===429&&/โควต้า/.test(err.message||'')){S.quotaFull=true}else noteChat(err.message||'ส่งไม่สำเร็จ');
-    }finally{S.sending=false;refreshSend()}
-  };
+  go.onclick=()=>{if(S.sending||S.open!==id)return;go.disabled=true;overlay.remove();sendText(ch,id,body,requestID,reply)};
   document.body.append(overlay);
+}
+// Shown in the chat at once as "กำลังส่ง…". The admin may leave the chat meanwhile: the result only ever touches
+// the chat the text was written in. When it fails the text goes back to that chat's message box.
+async function sendText(ch,id,body,requestID,reply){
+  const p={key:requestID,chat:id,body,sent:false,seq:Math.max(maxSeq(ch.messages),ch.checked||0)};
+  const here=()=>S.chat&&S.chat.id===id&&S.chat.els?S.chat:null;
+  const setText=(c,v)=>{const ta=c.els.ta;ta.value=v;ta.style.height='auto';if(v)ta.style.height=Math.min(ta.scrollHeight,120)+'px'};
+  S.pending=p;S.sending=true;saveDraft(id,body);
+  setText(ch,'');ch.err='';ch.replyTo=null;drawReplyBar();refreshSend();
+  if(!ch.loading)drawMessages(true);
+  try{
+    await doSend(id,body,requestID,null,reply&&reply.id);
+    p.sent=true;if(loadDraft(id)===body)saveDraft(id,'');
+    const c=here();
+    if(c&&!c.loading){drawMessages(true);if(c.fetching)await c.fetching;if(S.chat===c)await fetchNew()}
+    else if(!c)toast('ส่งแล้ว');
+    if(S.pending===p&&(!here()||pendingArrived(p,here())))S.pending=null;
+  }catch(err){
+    if(S.pending===p)S.pending=null;
+    if(!S.session)return;
+    const quota=err.status===429&&/โควต้า/.test(err.message||''),unknown=err.status===0||err.status>=500;
+    if(quota)S.quotaFull=true;
+    const c=here(),typed=c?c.els.ta.value:loadDraft(id),text=typed&&typed!==body?body+'\n'+typed:body;
+    saveDraft(id,text);
+    if(c){setText(c,text);if(!c.replyTo&&reply){c.replyTo=reply;drawReplyBar()}if(!c.loading)drawMessages(false)}
+    noteChat(unknown?'ไม่ทราบผลการส่ง ('+(err.message||'')+') ตรวจใน LINE OA ก่อนส่งซ้ำ — ข้อความยังอยู่ในช่องพิมพ์':'ส่งไม่สำเร็จ: '+(err.message||'ลองอีกครั้ง')+' — ข้อความยังอยู่ในช่องพิมพ์',id);
+  }finally{S.sending=false;refreshSend()}
+  poll();
 }
 async function doSend(id,body,requestID,mediaID,replyTo){
   const attempt=v=>api('/v1/send-line',Object.assign({id,version:v,requestID,mobile:true},mediaID?{mediaID}:Object.assign({body},replyTo?{replyTo}:{})));
@@ -973,7 +1083,7 @@ async function askSendImage(file,ready,after){
       const up=await api('/v1/line-image',{id,version:cur.version,image:await blobB64(blob),mobile:true});
       await doSend(id,null,requestID,up.mediaID);
       close();toast('ส่งรูปแล้ว');if(after)after();await poll(true);if(S.chat)fetchNew();
-    }catch(err){close();noteChat(err.message||'ส่งรูปไม่สำเร็จ')}
+    }catch(err){close();noteChat('ส่งรูปไม่สำเร็จ: '+(err.message||'ลองอีกครั้ง'),id)}
     finally{S.sending=false;refreshSend()}
   };
   document.body.append(overlay);
