@@ -2816,11 +2816,14 @@ const WATCH_STAGES=[
   {k:'not_created',short:'ยังไม่สร้างออเดอร์',title:'สั่งแล้วแต่ยังไม่สร้างออเดอร์',todo:'สร้างออเดอร์จากแชท',color:'#c46a00',
     when:['ลูกค้าคอนเฟิร์มสั่ง ส่งสลิป หรือบอกว่าโอนแล้ว','หรือแอดมินส่ง artwork หรือรับปากวันออกแบบ ผลิต หรือส่งของ','หรือ AI เจองานกลุ่มอื่น (รอส่งแบบ โอนแล้ว ส่งแล้ว) ในแชทที่ยังไม่มีออเดอร์','และแชทนี้ยังไม่มีออเดอร์ที่ยังไม่ปิดผูกอยู่ (แสดงแชทละรายการ)'],
     not:['ลูกค้าแค่ถามราคาหรือยังตัดสินใจไม่ได้','แชทมีออเดอร์ผูกอยู่แล้ว แม้สถานะยังเป็น "ยังไม่สั่งงาน"'],leaves:'สร้างออเดอร์หรือผูกออเดอร์กับแชทนี้'},
-  {k:'waiting_design',short:'รอส่งหรือแก้แบบ',title:'รอส่งแบบหรือแก้แบบ',todo:'ส่งแบบให้ลูกค้า',color:'#7b3fb5',
-    when:['ลูกค้าแจ้งความต้องการหรือส่งรูปให้ออกแบบแล้ว','แอดมินรับปากว่าจะส่งหรืออัปเดตแบบ หรือลูกค้าขอแก้แบบ','แต่หลังจากนั้นร้านยังไม่ได้ส่งรูปแบบในแชท'],
+  {k:'waiting_design',short:'รอแก้แบบ',title:'รอแก้แบบ (แบบยังไม่อนุมัติ)',todo:'ส่งหรือแก้แบบให้ลูกค้า',color:'#7b3fb5',
+    when:['ลูกค้าแจ้งความต้องการหรือส่งรูปให้ออกแบบแล้ว','แอดมินรับปากว่าจะส่งหรืออัปเดตแบบ หรือลูกค้าขอแก้แบบ','แต่หลังจากนั้นร้านยังไม่ได้ส่งรูปแบบในแชท','และออเดอร์ยังไม่ถึงขั้นอนุมัติแบบ'],
     not:['ร้านส่งรูปหลังคำขอแล้ว (ถือว่าส่งแบบแล้ว)','แชทที่ยังไม่มีออเดอร์ (อยู่ในกลุ่มยังไม่สร้างออเดอร์)'],leaves:'อัปโหลดแบบใหม่ในออเดอร์ หรือเลื่อนสถานะเลยขั้นออกแบบ'},
   {k:'waiting_confirm',short:'รอลูกค้าคอนเฟิร์มแบบ',title:'รอลูกค้าคอนเฟิร์มแบบ',todo:'ทวงถามลูกค้าให้คอนเฟิร์มแบบ',color:'#1f6fd1',
     when:['ร้านส่งแบบให้ลูกค้าดูแล้ว','แต่ลูกค้ายังไม่ได้คอนเฟิร์มแบบในแชท'],not:['แชทที่ยังไม่มีออเดอร์ (อยู่ในกลุ่มยังไม่สร้างออเดอร์)'],leaves:'เลื่อนสถานะออเดอร์เลยขั้นออกแบบ (อนุมัติแบบแล้ว)'},
+  {k:'to_ship',short:'รอส่งของ',title:'รอส่งของ (แบบอนุมัติแล้ว)',todo:'ผลิตและส่งของ',color:'#3f51b5',
+    when:['ออเดอร์ที่อนุมัติแบบแล้ว กำลังผลิต หรือพร้อมส่ง','และยังไม่ได้ส่ง','ดูจากข้อมูลออเดอร์โดยตรง ไม่ได้ใช้ AI'],
+    not:['AI เจอในแชทว่าส่งแล้ว (อยู่ในกลุ่มส่งแล้ว ยังไม่ปิดงาน)','ออเดอร์ที่เลยกำหนดส่งเกิน 14 วัน (แสดงเป็นจำนวนท้ายรายการ)'],leaves:'เปลี่ยนสถานะเป็นส่งแล้ว'},
   {k:'slip_unrecorded',short:'โอนแล้ว ยังไม่บันทึก',title:'โอนแล้วแต่ยังไม่บันทึกชำระ',todo:'บันทึกชำระในออเดอร์',color:'#2e7d32',
     when:['ร้านตอบรับยอด เช่น "ได้รับยอดแล้ว" "ยอดเข้าแล้ว"','หรือลูกค้าบอกว่าโอนแล้ว ส่งสลิปแล้ว','หรือลูกค้าส่งรูปหลังร้านส่งยอด แล้วร้านตอบต่อเหมือนได้รับเงิน','และออเดอร์ยังไม่ได้บันทึกว่าชำระครบ'],
     not:['ลูกค้าบอกว่าจะโอน หรือขอโอนทีหลัง','ร้านแค่ส่งยอดหรือขอให้โอน','แชทที่ยังไม่มีออเดอร์ (อยู่ในกลุ่มยังไม่สร้างออเดอร์)'],leaves:'บันทึกชำระครบในออเดอร์'},
@@ -2843,7 +2846,9 @@ function openWatch(){
   root.replaceChildren(h('div',{class:'bar'},logoImg(),h('h1',null,'สถานะออเดอร์',h('small',null,'AI อ่านแชท')),reload),menuTabs('more'),box);
   pullRefresh(box,()=>load());
   const mine=()=>S.ph==='watch';
-  const count=(k,p)=>k==='late'?p.late.length:p.rows.filter(r=>r.stage===k).length;
+  // Orders to send that `late` does not list, so an order counts once in the total.
+  const shipLater=p=>{const seen=new Set(p.late.map(l=>l.order_id));return (p.to_ship||[]).filter(l=>!seen.has(l.order_id))};
+  const count=(k,p)=>k==='late'?p.late.length:k==='to_ship'?(p.to_ship||[]).length:p.rows.filter(r=>r.stage===k).length;
   function draw(){
     if(!mine())return;const p=st.page;
     const readBtn=h('button',{type:'button',class:'primary',disabled:!st.reading&&(!p||!p.waiting)},
@@ -2857,20 +2862,20 @@ function openWatch(){
     if(p){
       const tile=(k,t,color,n)=>{const on=st.filter===k;const b=h('button',{type:'button',class:'wtile'+(on?' on':''),style:'--c:'+color,'aria-pressed':on?'true':'false',
         onclick:()=>{st.filter=on?null:k;draw()}},h('span',null,t),h('b',null,String(n)));return b};
-      nodes.push(h('div',{class:'wtiles'},tile(null,'ทั้งหมด','var(--brand)',p.rows.length+p.late.length),...WATCH_STAGES.map(s=>tile(s.k,s.short,s.color,count(s.k,p)))));
+      nodes.push(h('div',{class:'wtiles'},tile(null,'ทั้งหมด','var(--brand)',p.rows.length+p.late.length+shipLater(p).length),...WATCH_STAGES.map(s=>tile(s.k,s.short,s.color,count(s.k,p)))));
       if(st.filter){const s=WATCH_STAGES.find(x=>x.k===st.filter);
         nodes.push(h('details',{class:'wrule',style:'--c:'+s.color},h('summary',null,'เงื่อนไข: '+s.title),
           h('div',{class:'meta'},'เข้ากลุ่มนี้เมื่อ'),h('ul',{class:'bullets'},s.when.map(x=>h('li',null,x))),
           h('div',{class:'meta'},'ไม่นับ'),h('ul',{class:'bullets'},s.not.map(x=>h('li',null,x))),
           h('div',{class:'meta'},'หายจากรายการเมื่อ: '+s.leaves),
-          s.k!=='late'?h('div',{class:'meta'},'หลักฐานในการ์ดคือข้อความจริงจากแชทที่ AI ใช้ตัดสิน ถ้าไม่ถูกต้องกด "ไม่ใช่"'):null))}
+          s.k!=='late'&&s.k!=='to_ship'?h('div',{class:'meta'},'หลักฐานในการ์ดคือข้อความจริงจากแชทที่ AI ใช้ตัดสิน ถ้าไม่ถูกต้องกด "ไม่ใช่"'):null))}
     }
     if(st.error)nodes.push(h('div',{class:'note err'},st.error));
     if(st.note)nodes.push(h('div',{class:'meta'},st.note));
     if(!p&&st.loading)nodes.push(...skel(4));
     if(p){
-      const rows=p.rows.filter(r=>!st.filter||st.filter===r.stage),late=!st.filter||st.filter==='late'?p.late:[];
-      if(!rows.length&&!late.length)nodes.push(h('div',{class:'empty'},p.read.chats===0?'ยังไม่ได้ให้ AI อ่านแชท กด "ให้ AI อ่านแชท" ด้านบน':'ไม่มีงานค้างในกลุ่มนี้'));
+      const rows=p.rows.filter(r=>!st.filter||st.filter===r.stage),late=!st.filter||st.filter==='late'?p.late:[],ship=!st.filter?shipLater(p):st.filter==='to_ship'?p.to_ship||[]:[];
+      if(!rows.length&&!late.length&&!ship.length)nodes.push(h('div',{class:'empty'},p.read.chats===0?'ยังไม่ได้ให้ AI อ่านแชท กด "ให้ AI อ่านแชท" ด้านบน':'ไม่มีงานค้างในกลุ่มนี้'));
       rows.forEach(r=>{const s=WATCH_STAGES.find(x=>x.k===r.stage)||WATCH_STAGES[0];
         const no=h('button',{type:'button',class:'sumbtn small'},'ไม่ใช่');
         no.onclick=async()=>{if(!confirm('AI อ่านผิด ซ่อนรายการนี้? (จะกลับมาถ้ามีข้อความใหม่ที่เข้าข่าย)'))return;no.disabled=true;
@@ -2881,13 +2886,15 @@ function openWatch(){
           h('div',{class:'wquote'},'“'+r.evidence+'”'),
           r.note?h('div',{class:'meta'},watchNote(r.note)):null,
           h('div',{class:'wfoot'},h('span',{class:'wtodo'},'ต้องทำ: '+s.todo),h('span',{class:'wbtns'},no,h('button',{type:'button',class:'sumbtn small go',onclick:()=>goWatchChat(r.conversation_id)},'เปิดแชท')))))});
-      late.forEach(l=>{const s=WATCH_STAGES[5];
+      const orderCard=k=>l=>{const s=WATCH_STAGES.find(x=>x.k===k),n=l.days_late;
         nodes.push(h('div',{class:'wcard',style:'--c:'+s.color},
-          h('div',{class:'whead'},h('b',null,l.name||l.order_no),h('span',{class:'wtag'},s.short),h('small',{class:'wlate'},l.days_late>0?'เลยวันส่ง '+l.days_late+' วัน':l.days_late===0?'ส่งวันนี้':'ส่งพรุ่งนี้')),
+          h('div',{class:'whead'},h('b',null,l.name||l.order_no),h('span',{class:'wtag'},s.short),h('small',n>=-1&&n!=null?{class:'wlate'}:null,n==null?'ยังไม่กำหนดวันส่ง':n>0?'เลยวันส่ง '+n+' วัน':n===0?'ส่งวันนี้':n===-1?'ส่งพรุ่งนี้':'ส่งในอีก '+(-n)+' วัน')),
           h('div',{class:'meta'},[l.order_no,l.order_status_label,PAY_TH[l.payment_status]].filter(Boolean).join(' · ')),
-          h('div',{class:'wfoot'},h('span',{class:'wtodo'},'ต้องทำ: '+s.todo+' · กำหนดส่ง '+shortDay(l.ship_by)),
+          h('div',{class:'wfoot'},h('span',{class:'wtodo'},'ต้องทำ: '+s.todo+(l.ship_by?' · กำหนดส่ง '+shortDay(l.ship_by):'')),
             h('span',{class:'wbtns'},h('button',{type:'button',class:'sumbtn small'+(l.conversation_id?'':' go'),onclick:()=>{goSection('orders');openOrderDetail(l.order_id)}},'เปิดออเดอร์'),
-              l.conversation_id?h('button',{type:'button',class:'sumbtn small go',onclick:()=>goWatchChat(l.conversation_id)},'เปิดแชท'):null))))});
+              l.conversation_id?h('button',{type:'button',class:'sumbtn small go',onclick:()=>goWatchChat(l.conversation_id)},'เปิดแชท'):null))))};
+      late.forEach(orderCard('late'));ship.forEach(orderCard('to_ship'));
+      if(p.to_ship_older>0&&st.filter==='to_ship')nodes.push(h('div',{class:'meta'},'ยังมีออเดอร์ที่อนุมัติแบบแล้วอีก '+p.to_ship_older+' ออเดอร์ที่เลยวันส่งเกิน 14 วันแต่ยังไม่ปิด ส่วนใหญ่น่าจะส่งไปแล้ว ปิดได้ที่หน้าออเดอร์'));
       if(p.late_older>0&&(!st.filter||st.filter==='late'))nodes.push(h('div',{class:'meta'},'ยังมีออเดอร์อีก '+p.late_older+' ออเดอร์ที่เลยวันส่งเกิน 14 วันแต่ยังไม่ปิด ส่วนใหญ่น่าจะส่งไปแล้ว ปิดได้ที่หน้าออเดอร์'));
     }
     reload.disabled=st.loading||st.reading;
@@ -4193,7 +4200,7 @@ async function teamPeek(){
     refreshBadges()}catch(e){}
 }
 function openTeam(){
-  S.team={messages:[],lastRead:0,els:null,sending:false,mentions:[],attached:null};
+  S.team={messages:[],reactions:{},rev:null,lastRead:0,els:null,sending:false,mentions:[],attached:null};
   const ta=h('textarea',{rows:1,placeholder:'พิมพ์ถึงทีม • @ เพื่อแท็กลูกค้า',oninput:()=>{ta.style.height='auto';ta.style.height=Math.min(ta.scrollHeight,120)+'px';teamComposer()}});
   const send=h('button',{type:'button',class:'send','aria-label':'ส่ง',disabled:true,onclick:sendTeam},icon('send'));
   const attach=h('button',{type:'button',class:'teamattach','aria-label':'แนบเคสลูกค้า',onclick:pickTeamCase},icon('users'));
@@ -4251,11 +4258,39 @@ async function updateTeam(first){
     const seen=new Set(t.messages.map(m=>m.id));
     const fresh=f.messages.filter(m=>!seen.has(m.id)).sort((a,b)=>a.id-b.id);
     t.lastRead=f.last_read||0;
-    if(fresh.length||first){t.messages.push(...fresh);drawTeam(first)}
+    // Reactions are fetched only when their revision changed; without one the server has none and the button stays hidden.
+    let changed=false;
+    if(f.reactions_rev!=null&&f.reactions_rev!==t.rev){const r=await rpc('inbox_team_reactions',{});if(S.team!==t)return;changed=teamReactions(r)}
+    if(fresh.length||first||changed){t.messages.push(...fresh);drawTeam(first)}
     const last=t.messages.length?t.messages[t.messages.length-1].id:0;
     if(last>t.lastRead&&!document.hidden){t.lastRead=last;rpc('inbox_team_read',{p_last:last}).then(()=>{S.teamUnread=0}).catch(()=>{})}
   }catch(e){if(S.team===t&&e.status!==401){t.els.note.textContent=e.message;t.els.note.style.display=''}}
   finally{t.busy=false}
+}
+// Reactions under a team message (migration 128), one per admin, like the Mac app
+const TEAM_EMOJI=[['ok','👌','โอเค'],['wait','⏳','รอก่อน'],['agree','👍','ตกลง'],['great','🎉','เยี่ยม'],['done','✅','เสร็จแล้ว']];
+// Keeps the newest: a slow poll must not undo a reaction just made.
+function teamReactions(r){
+  const t=S.team;if(!t||r.rev<(t.rev||0))return false;
+  t.rev=r.rev;t.reactions={};for(const x of r.items)(t.reactions[x.message]=t.reactions[x.message]||[]).push(x);
+  return true;
+}
+function openTeamReact(m){
+  const t=S.team;if(!t)return;const list=t.reactions[m.id]||[],mine=(list.find(x=>x.admin===S.session.id)||{}).emoji;
+  const close=()=>overlay.remove(),err=h('div',{class:'note err',style:'display:none'});
+  const btns=TEAM_EMOJI.map(([k,e,label])=>h('button',{type:'button',class:mine===k?'on':'','aria-pressed':mine===k?'true':'false',onclick:async()=>{
+    btns.forEach(b=>b.disabled=true);
+    try{const r=await rpc('inbox_team_react',{p_message:m.id,p_emoji:mine===k?null:k});close();if(S.team===t&&teamReactions(r))drawTeam()}
+    catch(x){err.textContent=x.message;err.style.display='';btns.forEach(b=>b.disabled=false)}}},h('span',null,e),h('small',null,label)));
+  const who=TEAM_EMOJI.map(([k,e])=>[e,list.filter(x=>x.emoji===k).map(x=>x.name)]).filter(x=>x[1].length);
+  const overlay=h('div',{class:'overlay',onclick:ev=>{if(ev.target===overlay)close()}},h('div',{class:'sheet'},sheetHead('เลือกอีโมจิ',close),
+    h('div',{class:'reactpick'},btns),err,who.length?h('div',{class:'reactwho'},who.map(([e,n])=>h('div',null,e+' '+n.join(', ')))):null));
+  document.body.append(overlay);
+}
+function teamChips(m){
+  const list=S.team.reactions[m.id]||[];if(!list.length)return null;
+  return h('button',{type:'button',class:'reacts','aria-label':'ดูว่าใครกดอีโมจิ',onclick:()=>openTeamReact(m)},TEAM_EMOJI.map(([k,e])=>{
+    const l=list.filter(x=>x.emoji===k);return l.length?h('span',{class:l.some(x=>x.admin===S.session.id)?'on':''},e+(l.length>1?' '+l.length:'')):null}));
 }
 function drawTeam(toBottom){
   const t=S.team;if(!t)return;const box=t.els.msgs;
@@ -4266,7 +4301,9 @@ function drawTeam(toBottom){
     if(k!==day){day=k;nodes.push(h('div',{class:'day'},dayLabel(ms)))}
     const mine=m.author===S.session.id;
     nodes.push(h('div',{class:'msg '+(mine?'out':'in')},
-      h('div',{class:'bubble'},m.conversation?h('button',{type:'button',class:'quote',onclick:()=>{closeTeam();openChat(m.conversation)}},'🗂 เคส: '+(m.customer||'ลูกค้า')):null,mentionBody(m)),
+      h('div',{class:'teamline'},h('div',{class:'bubble'},m.conversation?h('button',{type:'button',class:'quote',onclick:()=>{closeTeam();openChat(m.conversation)}},'🗂 เคส: '+(m.customer||'ลูกค้า')):null,mentionBody(m)),
+        t.rev!=null?h('button',{type:'button',class:'teammore','aria-label':'เลือกอีโมจิให้ข้อความนี้',onclick:()=>openTeamReact(m)},'⋯'):null),
+      teamChips(m),
       h('div',{class:'meta'},mine?null:h('span',{class:'who'},m.author_name),h('span',null,hm(ms)))));
   }
   if(!nodes.length)nodes.push(h('div',{class:'empty'},'ยังไม่มีข้อความ'));

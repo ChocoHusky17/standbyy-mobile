@@ -56,7 +56,7 @@ button{font:inherit;color:inherit}
 .login input{border:1px solid var(--line);border-radius:12px;padding:13px 14px;font-size:16px;background:var(--surface);color:var(--ink)}
 .login button{border:0;border-radius:12px;background:var(--brand);color:var(--onbrand);padding:13px;font-weight:700;font-size:16px}
 .login button:disabled{opacity:.6}
-.overlay{position:fixed;inset:0;background:rgba(36,28,26,.45);display:flex;align-items:flex-end;justify-content:center;z-index:10}
+.overlay{position:fixed;inset:0;background:rgba(36,28,26,.45);display:flex;align-items:flex-end;justify-content:center;z-index:16}
 .sheet{background:var(--surface);border-radius:18px 18px 0 0;padding:18px 16px calc(16px + var(--bottom));width:100%;max-width:520px;display:flex;flex-direction:column;gap:12px}
 .sheet h2{margin:0;font-size:17px}
 .sheet .text{background:var(--cream);border:1px solid var(--line);border-radius:12px;padding:10px 12px;max-height:35dvh;overflow:auto;white-space:pre-wrap;word-break:break-word}
@@ -594,3 +594,12 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 /* v71 keyboard open: no home-bar gap and no tab bar above the keyboard; a text on its way out */
 html.kb{--bottom:0px}html.kb .tabbar{display:none}html.kb #app:has(.tabbar){padding-bottom:0}
 .msg.pending .bubble{opacity:.6}
+/* v72 reactions under team messages */
+.teamline{display:flex;align-items:center;gap:2px;max-width:100%}.msg.out .teamline{flex-direction:row-reverse}.teamline .bubble{min-width:0}
+.teammore{flex-shrink:0;width:36px;height:36px;padding:0;border:0;background:transparent;color:var(--muted);font-size:20px;line-height:1}
+.reacts{display:flex;gap:4px;padding:0;border:0;background:transparent;font:inherit;font-size:14px;color:var(--ink)}
+.reacts span{padding:2px 8px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}.reacts .on{border-color:var(--accent)}
+.reactpick{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.reactpick button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 2px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.reactpick button.on{border-color:var(--accent);background:var(--cream)}.reactpick span{font-size:28px;line-height:1.1}.reactpick small{font-size:12px;white-space:nowrap}
+.reactwho{font-size:14px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
