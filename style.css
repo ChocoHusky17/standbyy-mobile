@@ -594,12 +594,20 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 /* v71 keyboard open: no home-bar gap and no tab bar above the keyboard; a text on its way out */
 html.kb{--bottom:0px}html.kb .tabbar{display:none}html.kb #app:has(.tabbar){padding-bottom:0}
 .msg.pending .bubble{opacity:.6}
-/* v72 reactions under team messages */
+/* v72-73 reactions under team messages */
 .teamline{display:flex;align-items:center;gap:2px;max-width:100%}.msg.out .teamline{flex-direction:row-reverse}.teamline .bubble{min-width:0}
-.teammore{flex-shrink:0;width:36px;height:36px;padding:0;border:0;background:transparent;color:var(--muted);font-size:20px;line-height:1}
-.reacts{display:flex;gap:4px;padding:0;border:0;background:transparent;font:inherit;font-size:14px;color:var(--ink)}
-.reacts span{padding:2px 8px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}.reacts .on{border-color:var(--accent)}
+.teammore{flex-shrink:0;width:36px;height:36px;padding:0;border:0;background:transparent;font-size:16px;line-height:1}
+/* on the bubble's bottom edge, half inside: the bubble's bottom padding keeps them off the text */
+.msg:has(.reacts) .teamline .bubble{padding-bottom:11px}
+/* with a mouse the button shows on the message only; a phone has no hover, so it stays */
+@media (hover:hover) and (pointer:fine){.teammore{opacity:0}.teamline:hover .teammore,.teammore:focus-visible{opacity:1}}
+.reacts{position:relative;display:flex;gap:5px;height:14px;margin:-9px 10px 0;padding:0;border:0;background:transparent;font:inherit;font-size:12px;line-height:14px;font-weight:600;color:var(--muted)}
+.reacts::after{content:'';position:absolute;inset:-4px -10px -14px}
 .reactpick{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .reactpick button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 2px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
 .reactpick button.on{border-color:var(--accent);background:var(--cream)}.reactpick span{font-size:28px;line-height:1.1}.reactpick small{font-size:12px;white-space:nowrap}
-.reactwho{font-size:14px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.reactline{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;max-height:38vh;overflow-y:auto;overscroll-behavior:contain;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.reactline button{padding:6px;border:1px solid transparent;border-radius:12px;background:transparent}.reactline button.on{border-color:var(--accent);background:var(--cream)}
+.reactline .reactimg{display:block;width:100%;height:auto;aspect-ratio:1;max-width:44px;margin:auto}
+.reacts .reactimg,.reactwho .reactimg{width:1.2em;height:1.2em;vertical-align:-.2em}
+.reactwho{margin-bottom:10px;font-size:14px;color:var(--muted);display:flex;flex-direction:column;gap:4px}

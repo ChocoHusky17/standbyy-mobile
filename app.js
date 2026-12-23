@@ -4269,6 +4269,11 @@ async function updateTeam(first){
 }
 // Reactions under a team message (migration 128), one per admin, like the Mac app
 const TEAM_EMOJI=[['ok','👌','โอเค'],['wait','⏳','รอก่อน'],['agree','👍','ตกลง'],['great','🎉','เยี่ยม'],['done','✅','เสร็จแล้ว']];
+// LINE's Moon, Cony and Brown emoji set (migration 129), shown from LINE's server
+const LINE_REACT=Array.from({length:211},(_,i)=>'line:'+String(i+1).padStart(3,'0')),REACT_ORDER=[...TEAM_EMOJI.map(x=>x[0]),...LINE_REACT];
+const reactPic=k=>k.startsWith('line:')?h('img',{class:'reactimg',alt:'อีโมจิ LINE '+ +k.slice(5),loading:'lazy',referrerpolicy:'no-referrer',src:'https://stickershop.line-scdn.net/sticonshop/v1/sticon/670e0cce840a8236ddd4ee4c/iPhone/'+k.slice(5)+'.png'}):TEAM_EMOJI.find(x=>x[0]===k)[1];
+// [key, names] of each known reaction on a message, in the picker's order
+const reactUsed=list=>REACT_ORDER.map(k=>[k,list.filter(x=>x.emoji===k).map(x=>x.name)]).filter(x=>x[1].length);
 // Keeps the newest: a slow poll must not undo a reaction just made.
 function teamReactions(r){
   const t=S.team;if(!t||r.rev<(t.rev||0))return false;
@@ -4278,19 +4283,20 @@ function teamReactions(r){
 function openTeamReact(m){
   const t=S.team;if(!t)return;const list=t.reactions[m.id]||[],mine=(list.find(x=>x.admin===S.session.id)||{}).emoji;
   const close=()=>overlay.remove(),err=h('div',{class:'note err',style:'display:none'});
-  const btns=TEAM_EMOJI.map(([k,e,label])=>h('button',{type:'button',class:mine===k?'on':'','aria-pressed':mine===k?'true':'false',onclick:async()=>{
+  const btn=(k,label)=>h('button',{type:'button',class:mine===k?'on':'','aria-pressed':mine===k?'true':'false',onclick:async()=>{
     btns.forEach(b=>b.disabled=true);
     try{const r=await rpc('inbox_team_react',{p_message:m.id,p_emoji:mine===k?null:k});close();if(S.team===t&&teamReactions(r))drawTeam()}
-    catch(x){err.textContent=x.message;err.style.display='';btns.forEach(b=>b.disabled=false)}}},h('span',null,e),h('small',null,label)));
-  const who=TEAM_EMOJI.map(([k,e])=>[e,list.filter(x=>x.emoji===k).map(x=>x.name)]).filter(x=>x[1].length);
+    catch(x){err.textContent=x.message;err.style.display='';btns.forEach(b=>b.disabled=false)}}},label?[h('span',null,reactPic(k)),h('small',null,label)]:reactPic(k));
+  const basic=TEAM_EMOJI.map(([k,,label])=>btn(k,label)),line=LINE_REACT.map(k=>btn(k)),btns=[...basic,...line];
+  const who=reactUsed(list);
   const overlay=h('div',{class:'overlay',onclick:ev=>{if(ev.target===overlay)close()}},h('div',{class:'sheet'},sheetHead('เลือกอีโมจิ',close),
-    h('div',{class:'reactpick'},btns),err,who.length?h('div',{class:'reactwho'},who.map(([e,n])=>h('div',null,e+' '+n.join(', ')))):null));
+    who.length?h('div',{class:'reactwho'},who.map(([k,n])=>h('div',null,reactPic(k),' '+n.join(', ')))):null,
+    h('div',{class:'reactpick'},basic),err,h('div',{class:'reactline'},line)));
   document.body.append(overlay);
 }
 function teamChips(m){
-  const list=S.team.reactions[m.id]||[];if(!list.length)return null;
-  return h('button',{type:'button',class:'reacts','aria-label':'ดูว่าใครกดอีโมจิ',onclick:()=>openTeamReact(m)},TEAM_EMOJI.map(([k,e])=>{
-    const l=list.filter(x=>x.emoji===k);return l.length?h('span',{class:l.some(x=>x.admin===S.session.id)?'on':''},e+(l.length>1?' '+l.length:'')):null}));
+  const used=reactUsed(S.team.reactions[m.id]||[]);if(!used.length)return null;
+  return h('button',{type:'button',class:'reacts','aria-label':'ดูว่าใครกดอีโมจิ',onclick:()=>openTeamReact(m)},used.map(([k,n])=>h('span',null,reactPic(k),n.length>1?' '+n.length:null)));
 }
 function drawTeam(toBottom){
   const t=S.team;if(!t)return;const box=t.els.msgs;
@@ -4302,7 +4308,7 @@ function drawTeam(toBottom){
     const mine=m.author===S.session.id;
     nodes.push(h('div',{class:'msg '+(mine?'out':'in')},
       h('div',{class:'teamline'},h('div',{class:'bubble'},m.conversation?h('button',{type:'button',class:'quote',onclick:()=>{closeTeam();openChat(m.conversation)}},'🗂 เคส: '+(m.customer||'ลูกค้า')):null,mentionBody(m)),
-        t.rev!=null?h('button',{type:'button',class:'teammore','aria-label':'เลือกอีโมจิให้ข้อความนี้',onclick:()=>openTeamReact(m)},'⋯'):null),
+        t.rev!=null?h('button',{type:'button',class:'teammore','aria-label':'เลือกอีโมจิให้ข้อความนี้',onclick:()=>openTeamReact(m)},'🙂'):null),
       teamChips(m),
       h('div',{class:'meta'},mine?null:h('span',{class:'who'},m.author_name),h('span',null,hm(ms)))));
   }
