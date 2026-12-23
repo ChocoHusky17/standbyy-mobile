@@ -4296,7 +4296,7 @@ function openTeamReact(m){
 }
 function teamChips(m){
   const used=reactUsed(S.team.reactions[m.id]||[]);if(!used.length)return null;
-  return h('button',{type:'button',class:'reacts','aria-label':'ดูว่าใครกดอีโมจิ',onclick:()=>openTeamReact(m)},used.map(([k,n])=>h('span',null,reactPic(k),n.length>1?' '+n.length:null)));
+  return h('button',{type:'button',class:'reacts','aria-label':'ดูว่าใครกดอีโมจิ',onclick:()=>openTeamReact(m)},used.map(([k,n])=>h('span',null,reactPic(k),n.length>1?h('small',null,' '+n.length):null)));
 }
 function drawTeam(toBottom){
   const t=S.team;if(!t)return;const box=t.els.msgs;

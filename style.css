@@ -598,10 +598,11 @@ html.kb{--bottom:0px}html.kb .tabbar{display:none}html.kb #app:has(.tabbar){padd
 .teamline{display:flex;align-items:center;gap:2px;max-width:100%}.msg.out .teamline{flex-direction:row-reverse}.teamline .bubble{min-width:0}
 .teammore{flex-shrink:0;width:36px;height:36px;padding:0;border:0;background:transparent;font-size:16px;line-height:1}
 /* on the bubble's bottom edge, half inside: the bubble's bottom padding keeps them off the text */
-.msg:has(.reacts) .teamline .bubble{padding-bottom:11px}
+.msg:has(.reacts) .teamline .bubble{padding-bottom:14px}
 /* with a mouse the button shows on the message only; a phone has no hover, so it stays */
 @media (hover:hover) and (pointer:fine){.teammore{opacity:0}.teamline:hover .teammore,.teammore:focus-visible{opacity:1}}
-.reacts{position:relative;display:flex;gap:5px;height:14px;margin:-9px 10px 0;padding:0;border:0;background:transparent;font:inherit;font-size:12px;line-height:14px;font-weight:600;color:var(--muted)}
+.reacts{position:relative;display:flex;gap:5px;height:20px;margin:-12px 10px 0;padding:0;border:0;background:transparent;font:inherit;font-size:17px;line-height:20px;font-weight:600;color:var(--muted)}
+.reacts small{font-size:13px}
 .reacts::after{content:'';position:absolute;inset:-4px -10px -14px}
 .reactpick{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 .reactpick button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 2px;border-radius:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
