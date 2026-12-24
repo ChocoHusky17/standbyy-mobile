@@ -594,13 +594,17 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 /* v71 keyboard open: no home-bar gap and no tab bar above the keyboard; a text on its way out */
 html.kb{--bottom:0px}html.kb .tabbar{display:none}html.kb #app:has(.tabbar){padding-bottom:0}
 .msg.pending .bubble{opacity:.6}
-/* v75 the page ends above the home bar (shortView in app.js) */
-html.short{--bottom:0px;background:var(--surface)}
-/* the strip under the page takes the colour of whatever ends the screen, so it reads as reaching the edge: the message
-   box, tab bar or sheet above; the page itself where there is no bar; white layers; the dark picture viewer */
-html.short:has(#app>.login),html.short:has(#app>.ordersbody):not(:has(#app>.tabbar)){background:var(--cream)}
-html.short:has(body>.filelayer){background:var(--surface)}html.short:has(body>.filelayer>.ordersbody:not(.aibody)){background:#fff}
-html.short:has(body>.viewer:not(.filelayer)){background:#191919}html.short:has(body>.overlay:not(.viewer)){background:var(--surface)}
+/* v76 Home Screen app: iOS opens it one status bar short of the screen, and gives the full height only when the document
+   itself is 100vh tall. #app stays 100dvh, so nothing is ever laid out where iOS does not draw. */
+@media (display-mode:standalone){html,body{height:100vh}}
+/* until then (html.short, set by shortView in app.js) the strip under the page clears the home bar and takes the colour of
+   whatever ends the screen: the bar or sheet above, the page where there is no bar, white layers, the dark picture viewer.
+   iOS paints it with the body's background. */
+html.short{--bottom:0px;--strip:var(--surface)}
+html.short,html.short body{background:var(--strip)}html.short #app{background:var(--cream)}
+html.short:has(#app>.login),html.short:has(#app>.ordersbody):not(:has(#app>.tabbar)){--strip:var(--cream)}
+html.short:has(body>.filelayer){--strip:var(--surface)}html.short:has(body>.filelayer>.ordersbody:not(.aibody)){--strip:#fff}
+html.short:has(body>.viewer:not(.filelayer)){--strip:#191919}html.short:has(body>.overlay:not(.viewer)){--strip:var(--surface)}
 /* v72-73 reactions under team messages */
 .teamline{display:flex;align-items:center;gap:2px;max-width:100%}.msg.out .teamline{flex-direction:row-reverse}.teamline .bubble{min-width:0}
 .teammore{flex-shrink:0;width:36px;height:36px;padding:0;border:0;background:transparent;font-size:16px;line-height:1}
