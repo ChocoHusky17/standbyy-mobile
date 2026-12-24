@@ -605,6 +605,11 @@ html.short,html.short body{background:var(--strip)}html.short #app{background:va
 html.short:has(#app>.login),html.short:has(#app>.ordersbody):not(:has(#app>.tabbar)){--strip:var(--cream)}
 html.short:has(body>.filelayer){--strip:var(--surface)}html.short:has(body>.filelayer>.ordersbody:not(.aibody)){--strip:#fff}
 html.short:has(body>.viewer:not(.filelayer)){--strip:#191919}html.short:has(body>.overlay:not(.viewer)){--strip:var(--surface)}
+/* v77 one home-bar gap per screen: the tab bar has it, so nothing above the tab bar adds another; a full page with no bar
+   under it keeps its last row clear of the home bar */
+#app:has(>.tabbar)>:not(.tabbar){--bottom:0px}
+.ordersbody.full{padding-bottom:calc(12px + var(--bottom))}
+.ordersbody.full:has(+.aicomposer),.ordersbody.full:has(+.botbar:not([style*=none])){padding-bottom:12px}
 /* v72-73 reactions under team messages */
 .teamline{display:flex;align-items:center;gap:2px;max-width:100%}.msg.out .teamline{flex-direction:row-reverse}.teamline .bubble{min-width:0}
 .teammore{flex-shrink:0;width:36px;height:36px;padding:0;border:0;background:transparent;font-size:16px;line-height:1}
