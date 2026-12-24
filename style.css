@@ -97,7 +97,7 @@ button{font:inherit;color:inherit}
 .fld{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 .fld input,.fld textarea,.fld select{border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:16px;font-family:inherit;background:var(--cream);color:var(--ink)}
 .attach{width:36px;height:42px;font-size:20px}
-.filelayer{align-items:stretch;justify-content:stretch;background:#fff;z-index:30}.filelayer iframe{border:0;width:100%;height:100%;background:#fff}.filelayer img{margin:auto;background:#fff}.filelayer .viewclose{background:rgba(0,0,0,.6);z-index:2}
+.filelayer{align-items:stretch;justify-content:stretch;background:var(--surface);z-index:30}.filelayer iframe{border:0;width:100%;height:100%;background:#fff}.filelayer img{margin:auto;background:#fff}.filelayer .viewclose{background:rgba(0,0,0,.6);z-index:2}
 .tabs.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}.tabs.scroll button{flex:0 0 auto;white-space:nowrap}
 .ordersbody.full{max-height:none;flex:1;overflow-y:auto;padding:12px}
 .menuitem.danger{color:var(--danger)}.menuitem:disabled,.sumbtn:disabled{opacity:.5}
@@ -427,6 +427,13 @@ body.brandfont .ono,body.brandfont .oamt{font-family:FCMinimalBold,system-ui,san
 .spin{width:22px;height:22px;border:3px solid rgba(127,127,127,.25);border-top-color:var(--brand);border-radius:50%;margin:0 auto 10px;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .warntext{color:#c46a00}
+/* dark mode for the order forms and documents: the colours above are for a white page */
+@media (prefers-color-scheme:dark){
+  .docwrap{background:#3a322e}
+  .meta.warn,.warntext,.planbox.tight{color:var(--warn)}
+  .planbox.ok{color:var(--ok)}.planbox.impossible{color:var(--danger)}
+  .kv.total b{color:var(--accent)}
+}
 ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:3px;font-size:14px}
 .sumbtn.small{min-height:36px;padding:6px 14px;font-size:14px;width:auto}
 .sumbtn.small.go{background:var(--brand);color:var(--onbrand);border-color:var(--brand)}
@@ -598,12 +605,12 @@ html.kb{--bottom:0px}html.kb .tabbar{display:none}html.kb #app:has(.tabbar){padd
    itself is 100vh tall. #app stays 100dvh, so nothing is ever laid out where iOS does not draw. */
 @media (display-mode:standalone){html,body{height:100vh}}
 /* until then (html.short, set by shortView in app.js) the strip under the page clears the home bar and takes the colour of
-   whatever ends the screen: the bar or sheet above, the page where there is no bar, white layers, the dark picture viewer.
+   whatever ends the screen: the bar or sheet above, the page where there is no bar, full-screen layers, the dark picture viewer.
    iOS paints it with the body's background. */
 html.short{--bottom:0px;--strip:var(--surface)}
 html.short,html.short body{background:var(--strip)}html.short #app{background:var(--cream)}
 html.short:has(#app>.login),html.short:has(#app>.ordersbody):not(:has(#app>.tabbar)){--strip:var(--cream)}
-html.short:has(body>.filelayer){--strip:var(--surface)}html.short:has(body>.filelayer>.ordersbody:not(.aibody)){--strip:#fff}
+html.short:has(body>.filelayer){--strip:var(--surface)}
 html.short:has(body>.viewer:not(.filelayer)){--strip:#191919}html.short:has(body>.overlay:not(.viewer)){--strip:var(--surface)}
 /* v77 one home-bar gap per screen: the tab bar has it, so nothing above the tab bar adds another; a full page with no bar
    under it keeps its last row clear of the home bar */
