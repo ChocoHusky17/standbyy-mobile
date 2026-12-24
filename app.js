@@ -172,6 +172,14 @@ function pullRefresh(el,fn){
 // keyboard closes (an empty screen). While typing in a page, the app takes the space above the keyboard; otherwise
 // the page is always put back at the top. Pop-up sheets keep iOS's own behaviour while typed in.
 try{history.scrollRestoration='manual'}catch(e){}
+// iOS may give the Home Screen app a page shorter than the screen by the top inset (WebKit bug 313800). The strip left
+// under the page already clears the home bar, so the page must not add its own gap for it.
+function shortView(doc){
+  if(!standalone()||window.innerWidth>window.innerHeight)return false;
+  const env=n=>{const p=h('div',{style:'position:fixed;visibility:hidden;height:env(safe-area-inset-'+n+',0px)'});document.body.append(p);const v=p.offsetHeight;p.remove();return v};
+  const gap=screen.height-doc.clientHeight;
+  return gap>4&&env('top')>0&&gap>=env('bottom');
+}
 function fitView(){
   const vv=window.visualViewport,doc=document.documentElement;if(!vv||vv.scale>1.01)return;
   const a=document.activeElement,field=a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName),inApp=field&&root.contains(a);
@@ -184,9 +192,25 @@ function fitView(){
     if(kb&&!(ch&&ch.els))a.scrollIntoView({block:'nearest'});
     if(ch)requestAnimationFrame(()=>{ch.fitting=false});
   }
+  if(!kb)doc.classList.toggle('short',shortView(doc));
   if((window.scrollY||vv.offsetTop>0)&&doc.scrollHeight<=doc.clientHeight+1)window.scrollTo(0,0);
 }
-const fitSoon=()=>{requestAnimationFrame(fitView);setTimeout(fitView,120);setTimeout(fitView,400)};
+// While the page is short, laying the app out again can make iOS give the full height back. Never while typing or with
+// the keyboard still up; every list keeps its place; after three tries without effect it stops.
+let regrowFails=0;
+function regrow(){
+  const doc=document.documentElement,vv=window.visualViewport,a=document.activeElement;
+  if(regrowFails>2||!vv||vv.scale>1.01||doc.clientHeight-vv.height>120||(a&&/^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName))||!shortView(doc))return;
+  const ch=S.chat,pos=[...root.querySelectorAll('*')].filter(e=>e.scrollTop||e.scrollLeft).map(e=>[e,e.scrollTop,e.scrollLeft]);
+  if(ch)ch.fitting=true;
+  try{root.style.display='none';void root.offsetHeight}finally{root.style.display=''}
+  void root.offsetHeight;
+  for(const [e,t,l] of pos){e.scrollTop=t;e.scrollLeft=l}
+  if(ch)requestAnimationFrame(()=>{ch.fitting=false});
+  regrowFails=shortView(doc)?regrowFails+1:0;
+  fitView();
+}
+const fitSoon=()=>{requestAnimationFrame(fitView);setTimeout(fitView,120);setTimeout(fitView,400);setTimeout(regrow,180);setTimeout(regrow,500)};
 if(window.visualViewport){visualViewport.addEventListener('resize',fitView);visualViewport.addEventListener('scroll',fitView)}
 ['focusin','focusout','pageshow','orientationchange','popstate'].forEach(n=>window.addEventListener(n,fitSoon));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)fitSoon()});

@@ -451,7 +451,7 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 .airesfoot{display:flex;justify-content:space-between;align-items:center;padding:2px 2px 0}.airesfoot small{color:var(--muted)}
 .airesfoot .linkbtn{padding:4px 8px;min-height:32px}
 .aibusy{display:flex;align-items:center;gap:10px}.aibusy .spin{margin:0;flex-shrink:0}
-.aicomposer{flex-shrink:0;padding:8px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line,rgba(127,127,127,.2));display:flex;flex-direction:column;gap:6px;background:var(--surface)}
+.aicomposer{flex-shrink:0;padding:8px 12px calc(10px + var(--bottom));border-top:1px solid var(--line,rgba(127,127,127,.2));display:flex;flex-direction:column;gap:6px;background:var(--surface)}
 .aipresets{display:flex;align-items:center;gap:6px}
 .aichips{display:flex;gap:6px;overflow-x:auto;flex:1;scrollbar-width:none}.aichips::-webkit-scrollbar{display:none}
 .aichips .fchip{white-space:nowrap;flex-shrink:0}
@@ -474,7 +474,7 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 .botsw{align-items:flex-start;margin-top:4px}.botsw span{display:flex;flex-direction:column;gap:2px}.botsw b{font-weight:600;font-size:14px}.botsw small{font-size:12px;color:var(--muted)}
 .ocard .botsw input{margin-top:2px;flex-shrink:0}
 .botstate{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px}.botstate i{width:9px;height:9px;border-radius:50%;flex-shrink:0}
-.botbar{display:flex;align-items:center;gap:10px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line)}
+.botbar{display:flex;align-items:center;gap:10px;padding:10px 14px calc(10px + var(--bottom));background:var(--surface);border-top:1px solid var(--line)}
 .botbarmsg{flex:1;font-size:13px;color:var(--warn);font-weight:600}.botbarmsg.err{color:var(--danger)}
 .botcount{display:flex;justify-content:space-between;align-items:center}.meta.over{color:var(--danger)}
 .aichips.wrap{flex-wrap:wrap;overflow:visible}.fchip .chipx{border:0;background:transparent;color:inherit;font-size:16px;margin-left:4px;padding:0 2px}
@@ -594,6 +594,13 @@ ul.bullets{margin:4px 0 0;padding-left:20px;display:flex;flex-direction:column;g
 /* v71 keyboard open: no home-bar gap and no tab bar above the keyboard; a text on its way out */
 html.kb{--bottom:0px}html.kb .tabbar{display:none}html.kb #app:has(.tabbar){padding-bottom:0}
 .msg.pending .bubble{opacity:.6}
+/* v75 the page ends above the home bar (shortView in app.js) */
+html.short{--bottom:0px;background:var(--surface)}
+/* the strip under the page takes the colour of whatever ends the screen, so it reads as reaching the edge: the message
+   box, tab bar or sheet above; the page itself where there is no bar; white layers; the dark picture viewer */
+html.short:has(#app>.login),html.short:has(#app>.ordersbody):not(:has(#app>.tabbar)){background:var(--cream)}
+html.short:has(body>.filelayer){background:var(--surface)}html.short:has(body>.filelayer>.ordersbody:not(.aibody)){background:#fff}
+html.short:has(body>.viewer:not(.filelayer)){background:#191919}html.short:has(body>.overlay:not(.viewer)){background:var(--surface)}
 /* v72-73 reactions under team messages */
 .teamline{display:flex;align-items:center;gap:2px;max-width:100%}.msg.out .teamline{flex-direction:row-reverse}.teamline .bubble{min-width:0}
 .teammore{flex-shrink:0;width:36px;height:36px;padding:0;border:0;background:transparent;font-size:16px;line-height:1}
