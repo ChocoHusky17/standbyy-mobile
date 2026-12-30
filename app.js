@@ -49,12 +49,12 @@ function timedFetch(url,opts,ms){
   const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),ms);
   return fetch(url,Object.assign({},opts,{signal:ctl.signal}))
     .then(r=>r.text().then(text=>({ok:r.ok,status:r.status,text})))
-    .catch(e=>{throw new ApiError(0,ctl.signal.aborted?'เซิร์ฟเวอร์ตอบช้าเกินไป กำลังลองใหม่':'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบอินเทอร์เน็ต')})
+    .catch(e=>{const slow=ctl.signal.aborted;throw Object.assign(new ApiError(0,slow?'เซิร์ฟเวอร์ตอบช้าเกินไป กำลังลองใหม่':'ติดต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบอินเทอร์เน็ต'),{slow})})
     .finally(()=>clearTimeout(t));
 }
-async function post(url,body,headers){
+async function post(url,body,headers,ms){
   const json=JSON.stringify(body);
-  const r=await timedFetch(url,{method:'POST',headers:Object.assign({'Content-Type':'application/json'},headers||{}),body:json,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'},20000+Math.floor(json.length/10));
+  const r=await timedFetch(url,{method:'POST',headers:Object.assign({'Content-Type':'application/json'},headers||{}),body:json,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'},ms||20000+Math.floor(json.length/10));
   let data=null;try{data=JSON.parse(r.text)}catch(e){}
   if(!r.ok)throw new ApiError(r.status,(data&&(data.message||data.error))||('ผิดพลาด ('+r.status+')'));
   return data;
@@ -74,7 +74,10 @@ async function authed(fn){
   catch(e){if(signInEnded(e)&&S.session){logout(true);throw new ApiError(401,e.message)}throw e}
 }
 function rpc(name,body){return authed(()=>post(SB+'/rest/v1/rpc/'+name,body,{apikey:S.session.publicKey,Authorization:'Bearer '+S.session.token}))}
-function api(path,body){return authed(()=>post(API+path,body,{Authorization:'Bearer '+S.session.token}))}
+function api(path,body,ms){return authed(()=>post(API+path,body,{Authorization:'Bearer '+S.session.token},ms))}
+// An AI answer takes longer than other requests: each limit is above the server's own (draft 42 s, order and scan 45 s).
+const AI_MS={draft:50000,order:58000,scan:58000};
+const apiAI=(path,body,ms)=>api(path,body,ms).catch(e=>{throw e.slow?new ApiError(0,'AI ใช้เวลานานเกินไป ลองอีกครั้ง'):e});
 function logout(expired){
   // Stop this phone's notifications first (needs the session), but never hold the user up for long.
   if(!expired&&S.session){Promise.race([pushOff(),new Promise(r=>setTimeout(r,4000))]).catch(()=>{}).finally(()=>logoutNow(false));return}
@@ -291,13 +294,17 @@ async function checkQuota(){
   try{const q=await apiGet('/v1/line/quota');const full=q.type==='limited'&&q.used>=q.limit;
     if(full!==!!S.quotaFull){S.quotaFull=full;if(S.chat)refreshSend();else if(listEls)fillList()}}catch(e){}
 }
-setInterval(()=>{if(!document.hidden&&S.session)checkQuota()},10*60*1000);
+// The bot's AI has stopped answering (credit, key, provider down): said above the chat list until it answers again.
+async function checkBotAI(){
+  try{const p=(await apiGet('/v1/ai/status')).botProblem||'';if(p!==(S.botProblem||'')){S.botProblem=p;if(listEls)fillList()}}catch(e){}
+}
+setInterval(()=>{if(!document.hidden&&S.session){checkQuota();checkBotAI()}},10*60*1000);
 function startApp(){
   loadFonts().then(()=>document.body.classList.add('brandfont')).catch(()=>{});
-  S.revision=0;S.state=null;S.buckets={};S.open=null;renderList();poll(true);checkUpdate();checkQuota();
+  S.revision=0;S.state=null;S.buckets={};S.open=null;renderList();poll(true);checkUpdate();checkQuota();checkBotAI();
   clearInterval(S.pollTimer);S.pollTimer=setInterval(()=>{if(!document.hidden)poll()},4500);
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.session){poll();checkUpdate();checkQuota()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.session){poll();checkUpdate();checkQuota();checkBotAI()}});
 
 // ---- chat list
 function lastMs(c){const m=c.messages&&c.messages[0];return ts(m&&m.created)||ts(c.last_inbound)}
@@ -454,6 +461,9 @@ function fillList(){
   let qn=document.getElementById('quotanote');
   if(S.quotaFull&&!qn&&listEls.net){qn=h('div',{class:'note err',id:'quotanote'},'โควต้าข้อความ LINE เดือนนี้เต็มแล้ว ตอบลูกค้าใน LINE OA ',h('a',{class:'oalink',href:'https://chat.line.biz/',target:'_blank',rel:'noopener noreferrer'},'เปิด LINE OA Manager'));listEls.net.before(qn)}
   else if(!S.quotaFull&&qn)qn.remove();
+  let bn=document.getElementById('botnote');
+  if(S.botProblem&&listEls.net){if(!bn){bn=h('div',{class:'note err',id:'botnote'});listEls.net.before(bn)}bn.textContent='บอท AI ตอบไม่ได้: '+S.botProblem}
+  else if(bn)bn.remove();
   const sb=document.getElementById('shiftbtn');if(sb){sb.classList.toggle('on',onDuty());sb.querySelector('.st').textContent=onDuty()?'เข้าเวรอยู่':'ออกเวร'}
   if(!S.state){list.replaceChildren(...skel(7));return}
   const items=visibleList();
@@ -1418,7 +1428,7 @@ async function askAI(){
   const id=S.open,c=conv(id);if(!c||S.aiBusy)return;
   S.aiBusy=true;toast('กำลังร่างคำตอบ…');
   try{
-    const r=await api('/v1/ai/draft',{id,version:c.version});
+    const r=await apiAI('/v1/ai/draft',{id,version:c.version},AI_MS.draft);
     if(S.open!==id){return}
     const cur=conv(id);if(!cur||cur.version!==c.version){toast('ข้อมูลแชทเปลี่ยนระหว่างร่าง ลองอีกครั้ง');return}
     const note=r.needsAdmin?'ต้องให้แอดมินตรวจ: '+(r.reason||'')+(r.missing&&r.missing.length?'\nขาด: '+r.missing.join(', '):''):'';
@@ -2771,7 +2781,7 @@ async function openAIOrder(){
     let p;
     try{
       catalog=catalog||await rpc('inbox_draft_catalog',{});
-      p=await api('/v1/ai/order',{id:chat,catalog:catalog.map(z=>({id:String(z.id).toLowerCase(),product:z.product,size:z.size,price:Number(z.price)}))});
+      p=await apiAI('/v1/ai/order',{id:chat,catalog:catalog.map(z=>({id:String(z.id).toLowerCase(),product:z.product,size:z.size,price:Number(z.price)}))},AI_MS.order);
     }catch(e){body.replaceChildren(h('div',{class:'note err'},e.message),h('button',{type:'button',class:'primary',onclick:load},'ลองอีกครั้ง'));return}
     show(p);
   }
@@ -2921,7 +2931,7 @@ function openWatch(){
     st.reading=true;st.readCount=0;st.error='';st.note='';draw();let failed=0;
     try{
       for(let i=0;i<60&&mine();i++){
-        const p=await api('/v1/orders/watch/scan',{});if(!mine())return;
+        const p=await apiAI('/v1/orders/watch/scan',{},AI_MS.scan);if(!mine())return;
         st.page=p;if(p.error){st.error=p.error;return}
         st.readCount+=p.scanned||0;failed+=p.failed||0;draw();
         if(!p.waiting||!p.scanned)break;
