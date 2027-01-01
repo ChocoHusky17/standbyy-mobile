@@ -84,6 +84,7 @@ function logout(expired){
   logoutNow(expired);
 }
 function logoutNow(expired){
+  if(!expired){pics.clear();forgetPics()}
   try{Object.keys(localStorage).filter(k=>k.startsWith('standbyy.cdraft.')||k.startsWith('standbyy.draft.')).forEach(k=>localStorage.removeItem(k))}catch(e){}
   nav.reset();
   clearInterval(S.pollTimer);S.pollTimer=null;saveSession(null);S.state=null;S.buckets={};S.pending=null;S.revision=0;S.open=null;S.chat=null;
@@ -663,12 +664,28 @@ function markRead(){
 }
 // pictures: fetched with the session and kept as object addresses (the page never puts a token in an address)
 const pics=new Map();
-function loadPic(id,original){
+// A chat picture never changes, so each is downloaded once and kept on this phone (newest PIC_KEEP of them, one
+// store per admin): reloading the app or reopening a chat does not use up the server's data allowance again.
+// Signing out deletes them all.
+const PIC_STORE='standbyy-pics-',PIC_KEEP=400;
+async function keptPic(url){try{const r=await(await caches.open(PIC_STORE+S.session.id)).match(url);return r?await r.blob():null}catch(e){return null}}
+async function keepPic(url,blob){
+  try{
+    const c=await caches.open(PIC_STORE+S.session.id);
+    await c.put(url,new Response(blob,{headers:{'Content-Type':blob.type||'image/jpeg'}}));
+    const all=await c.keys();for(const old of all.slice(0,Math.max(0,all.length-PIC_KEEP)))await c.delete(old);
+  }catch(e){}
+}
+async function forgetPics(){try{for(const k of await caches.keys())if(k.startsWith(PIC_STORE))await caches.delete(k)}catch(e){}}
+function loadPic(id){
   const k=id;if(pics.has(k))return pics.get(k);
+  const url=API+'/v1/message-image?id='+encodeURIComponent(id);
   const p=authed(async()=>{
-    const r=await fetch(API+'/v1/message-image?id='+encodeURIComponent(id),{headers:{Authorization:'Bearer '+S.session.token},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+    const kept=await keptPic(url);if(kept)return URL.createObjectURL(kept);
+    const r=await fetch(url,{headers:{Authorization:'Bearer '+S.session.token},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
     if(!r.ok)throw new ApiError(r.status,'เปิดรูปไม่ได้');
-    return URL.createObjectURL(await r.blob());
+    const blob=await r.blob();keepPic(url,blob);
+    return URL.createObjectURL(blob);
   }).catch(e=>{pics.delete(k);throw e});
   pics.set(k,p);return p;
 }
